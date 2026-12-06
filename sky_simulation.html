@@ -1226,11 +1226,12 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        start: utcStamp(startMs), step_minutes: stepMin, count: count, helio: true
+        start: utcStamp(startMs), step_minutes: stepMin, count: count, helio: showHelio
       })
     }).then(function (res) {
       return res.json().then(function (data) {
         if (!res.ok) throw new Error(data.error || "sky.err_generic");
+        data._askedHelio = showHelio;
         return data;
       });
     });
@@ -1291,13 +1292,17 @@
     if (!histFetching && t - histFailedAt > RETRY_MS) {
       var spec = histSpec();
       var frac = hist ? (simMs - hist.startMs) / hist.spanMs : -1;
-      if (!hist || hist.stepMin !== spec.stepMin || frac < 0.05 || frac > 0.95) {
+      if (!hist || hist.stepMin !== spec.stepMin || frac < 0.05 || frac > 0.95 ||
+          (showHelio && !helioMissing && !hist.helio)) {
         requestHistory(simMs);
       }
     }
     if (fetching || t - windowFailedAt < RETRY_MS) return;
     var want = stepMinutesFor(pace());
-    if (!buf || buf.stepMin !== want || !covers(simMs, 2)) {
+    // A window fetched while the Surya panel was off has no heliocentric
+    // block; turning the panel on asks for a fresh one rather than waiting
+    // for this one to run out.
+    if (!buf || buf.stepMin !== want || !covers(simMs, 2) || (showHelio && !helioMissing && !buf.helio)) {
       requestWindow(want, simMs, dir > 0);
       return;
     }
@@ -2443,9 +2448,20 @@
   var EARTH_STYLE = { fill: "#3a8ee6", ink: "#ffffff" };
   var R_ORBIT_MAX = 410;           // the outermost orbit, inside the rasi band
   var helioScale = "fit", helioShowLines = true, showHelio = true;
+  // Below the wheel, the panel is off screen most of the time on a phone.
+  // Nothing in it is drawn while it cannot be seen - it catches up on the
+  // next frame after it scrolls back in, because every frame is drawn from
+  // the windows afresh.
+  var helioVisible = true;
+  var helioMissing = false;
 
   function helioWindow(data) {
-    if (!data.frames.length || !data.frames[0].helio) return null;
+    if (!data.frames.length || !data.frames[0].helio) {
+      // Asked for and not sent: a server without the heliocentric frame. Stop
+      // asking, or every window would be re-requested the moment it landed.
+      if (data._askedHelio) helioMissing = true;
+      return null;
+    }
     var n = data.frames.length;
     var out = { lon: {}, spd: {}, rad: {}, rsp: {} };
     HELIO_CODES.forEach(function (code) {
@@ -2624,7 +2640,6 @@
     hSunText.setAttribute("display", sc.sun < 12 ? "none" : "inline");
     moonRing.setAttribute("r", sc.moon);
     helioNote();
-    lastHelioTrailAt = -1e9;
   }
 
   function helioNote() {
@@ -2655,7 +2670,7 @@
 
   var helioLast = null;            // the samples the table reads
   function renderHelio(sample) {
-    if (!showHelio || !buf || !buf.helio) return;
+    if (!showHelio || !helioVisible || !buf || !buf.helio) return;
     var sc = SCALES[helioScale];
     var hs = {};
     HELIO_CODES.forEach(function (code) { hs[code] = sampleHelio(buf, code, shownMs); });
@@ -2695,9 +2710,8 @@
   // Each orbit's recent trace, read back out of the windows every time like
   // the wheel's paths - never accumulated.
   var HELIO_PATH_POINTS = 120;
-  var lastHelioTrailAt = -1e9;
   function drawHelioTrails() {
-    if (!showHelio) return;
+    if (!showHelio || !helioVisible) return;
     var earliest = null;
     if (hist && hist.helio) earliest = hist.startMs;
     if (buf && buf.helio && (earliest === null || buf.startMs < earliest)) earliest = buf.startMs;
@@ -2750,31 +2764,42 @@
     });
   })();
 
-  function placeCell(td, lon, spd, alwaysVakri) {
-    var L = norm360(lon);
-    var vakri = alwaysVakri || spd < 0;
-    td.innerHTML = "";
-    td.appendChild(document.createTextNode(
-      I18N.term("sign", SIGNS[Math.floor(L / 30)]) + " " + fmtDMS(L % 30)));
+  // Each cell keeps its nodes and is written only when its text changes: a
+  // table rebuilt eight times a second is garbage a phone has to collect.
+  function cellParts(td) {
+    if (td._p) return td._p;
+    td.textContent = "";
+    var main = document.createElement("span");
     var sub = document.createElement("span");
     sub.className = "sub2";
     var badge = document.createElement("span");
-    badge.className = "badge " + (vakri ? "vakri" : "margi");
-    badge.textContent = I18N.t(vakri ? "sky.vakri" : "sky.margi");
-    sub.appendChild(badge);
-    sub.appendChild(document.createTextNode((spd >= 0 ? "+" : "") + spd.toFixed(3) + "°/" + I18N.t("sky.day_abbr")));
-    td.appendChild(sub);
+    var rate = document.createElement("span");
+    sub.appendChild(badge); sub.appendChild(rate);
+    td.appendChild(main); td.appendChild(sub);
+    td._p = { main: main, badge: badge, rate: rate, sig: "" };
+    return td._p;
+  }
+  function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+  function placeCell(td, lon, spd, alwaysVakri) {
+    var p = cellParts(td);
+    var L = norm360(lon);
+    var vakri = alwaysVakri || spd < 0;
+    setText(p.main, I18N.term("sign", SIGNS[Math.floor(L / 30)]) + " " + fmtDMS(L % 30));
+    var cls = "badge " + (vakri ? "vakri" : "margi");
+    if (p.badge.className !== cls) p.badge.className = cls;
+    setText(p.badge, I18N.t(vakri ? "sky.vakri" : "sky.margi"));
+    setText(p.rate, (spd >= 0 ? "+" : "") + spd.toFixed(3) + "°/" + I18N.t("sky.day_abbr"));
   }
   function textCell(td, key) {
-    td.innerHTML = "";
-    var s = document.createElement("span");
-    s.className = "sub2";
-    s.textContent = I18N.t(key);
-    td.appendChild(s);
+    var p = cellParts(td);
+    setText(p.main, "");
+    if (p.badge.className !== "") p.badge.className = "";
+    setText(p.badge, "");
+    setText(p.rate, I18N.t(key));
   }
 
   function updateHelioTable(sample) {
-    if (!showHelio || !helioLast) return;
+    if (!showHelio || !helioVisible || !helioLast) return;
     HELIO_TABLE.forEach(function (code) {
       var r = hrows[code];
       var nodes = (code === "Rahu" || code === "Ketu");
@@ -2784,13 +2809,13 @@
       var h = helioLast[code];
       if (h) {
         placeCell(r.hel, h.lon, h.spd, false);
-        r.dist.textContent = I18N.t("sky.helio_au", { n: h.au.toFixed(3) });
+        setText(r.dist, I18N.t("sky.helio_au", { n: h.au.toFixed(3) }));
       } else if (code === "Sun") {
         textCell(r.hel, "sky.helio_centre");
-        r.dist.textContent = "";
+        setText(r.dist, "");
       } else {
         textCell(r.hel, "sky.helio_with_earth");
-        r.dist.textContent = helioLast.Earth ? I18N.t("sky.helio_au", { n: helioLast.Earth.au.toFixed(3) }) : "";
+        setText(r.dist, helioLast.Earth ? I18N.t("sky.helio_au", { n: helioLast.Earth.au.toFixed(3) }) : "");
       }
     });
   }
@@ -2804,7 +2829,15 @@
     showHelio = on;
     document.getElementById("helioSection").hidden = !on;
     lastTableMs = 0;
+    lastTrailAt = -1e9;
   });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      var was = helioVisible;
+      helioVisible = entries[entries.length - 1].isIntersecting;
+      if (helioVisible && !was) { lastTableMs = 0; lastTrailAt = -1e9; }
+    }, { rootMargin: "120px" }).observe(document.getElementById("helioSection"));
+  }
   applyScale();
 
 

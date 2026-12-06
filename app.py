@@ -6635,7 +6635,7 @@ def sky_positions():
     except Exception as e:
         return jsonify({"error": "sky.err_generic", "detail": str(e)}), 400
 
-    return jsonify({
+    return _gzip_if_accepted(jsonify({
         "start": start.strftime("%Y-%m-%dT%H:%M"),
         "step_minutes": step_minutes,
         "count": count,
@@ -6646,7 +6646,23 @@ def sky_positions():
         "ayanamsa": round(_sky_ayanamsa(start), 6),
         "orbs": COMBUSTION_ORBS,
         "nakshatras": NAKSHATRA_NAMES,
-    })
+    }))
+
+
+def _gzip_if_accepted(resp):
+    """A window is a few hundred KB of repetitive JSON, asked for every few
+    seconds of playback - on a phone's data connection the transfer, not the
+    ephemeris, is what made the wheel wait at a window's edge. Nothing in
+    front of the app is known to compress, so do it here; it shrinks a
+    window about four times for a few milliseconds of CPU."""
+    if "gzip" not in (request.headers.get("Accept-Encoding") or "").lower():
+        return resp
+    import gzip as _gzip
+    resp.set_data(_gzip.compress(resp.get_data(), compresslevel=5))
+    resp.headers["Content-Encoding"] = "gzip"
+    resp.headers["Vary"] = "Accept-Encoding"
+    resp.headers["Content-Length"] = str(len(resp.get_data()))
+    return resp
 
 
 @app.route("/sky-snapshot", methods=["POST"])
