@@ -6304,13 +6304,14 @@ _SKY_BODIES = [
 ]
 
 
-def _sky_frames(start, step_minutes, count):
+def _sky_frames(start, step_minutes, count, helio=False):
     """[sidereal longitude, degrees per day] for the nine grahas, at `count`
-    instants `step_minutes` apart from the UTC wall time `start`."""
+    instants `step_minutes` apart from the UTC wall time `start`. With
+    `helio`, each frame also carries the heliocentric sky (_helio_frame)."""
     # Both are process-wide settings that Kerykeion resets when it is done,
     # so set them here, every time, and hold SWE_LOCK until the run is over.
     with SWE_LOCK:
-        return _sky_frames_locked(start, step_minutes, count)
+        return _sky_frames_locked(start, step_minutes, count, helio)
 
 
 def _sky_ayanamsa(when):
@@ -6324,7 +6325,7 @@ def _sky_ayanamsa(when):
                                                 when.hour + when.minute / 60.0))
 
 
-def _sky_frames_locked(start, step_minutes, count):
+def _sky_frames_locked(start, step_minutes, count, helio=False):
     _swe.set_ephe_path(_SKY_EPHE_PATH)
     _swe.set_sid_mode(_swe.SIDM_LAHIRI)
     jd0 = _swe.julday(start.year, start.month, start.day,
@@ -6340,8 +6341,38 @@ def _sky_frames_locked(start, step_minutes, count):
         # always vakri, which is also why neither is ever tested for asta.
         rahu_lon, rahu_spd = pos[0], pos[3]
         frame["Ketu"] = [round((rahu_lon + 180.0) % 360.0, 4), round(rahu_spd, 5)]
+        if helio:
+            frame["helio"] = _helio_frame(jd)
         frames.append(frame)
     return frames
+
+
+# The same sky seen from Surya. Each body carries [sidereal longitude, deg/day,
+# distance from Surya in AU, AU/day], so the page can join samples with the
+# same cubic it uses for the geocentric wheel and draw true, eccentric orbits.
+# Bhumi is not asked for: the earth seen from Surya is exactly Surya seen from
+# the earth turned through 180 degrees, at the same distance, and taking it
+# from the geocentric Sun keeps the two wheels from disagreeing by even a
+# rounding. Chandra, Rahu and Ketu have no heliocentric place worth drawing -
+# Chandra circles the earth and the nodes are where her orbit crosses the
+# ecliptic - so the page hangs all three on Bhumi from their geocentric
+# longitudes.
+_HELIO_FLAGS = _SKY_FLAGS | _swe.FLG_HELCTR
+_HELIO_BODIES = [
+    ("Mercury", _swe.MERCURY), ("Venus", _swe.VENUS), ("Mars", _swe.MARS),
+    ("Jupiter", _swe.JUPITER), ("Saturn", _swe.SATURN),
+]
+
+
+def _helio_frame(jd):
+    out = {}
+    for label, body in _HELIO_BODIES:
+        pos = _swe.calc_ut(jd, body, _HELIO_FLAGS)[0]
+        out[label] = [round(pos[0], 4), round(pos[3], 5), round(pos[2], 6), round(pos[5], 8)]
+    sun = _swe.calc_ut(jd, _swe.SUN, _SKY_FLAGS)[0]
+    out["Earth"] = [round((sun[0] + 180.0) % 360.0, 4), round(sun[3], 5),
+                    round(sun[2], 6), round(sun[5], 8)]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -6599,7 +6630,8 @@ def sky_positions():
         return jsonify({"error": "sky.err_range"}), 400
 
     try:
-        frames = _sky_frames(start, step_minutes, count)
+        frames = _sky_frames(start, step_minutes, count,
+                             helio=bool(payload.get("helio")))
     except Exception as e:
         return jsonify({"error": "sky.err_generic", "detail": str(e)}), 400
 
