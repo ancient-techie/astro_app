@@ -509,6 +509,18 @@
     fill: rgba(240, 248, 255, 0.82);
   }
 
+  /* ── the heliocentric panel ───────────────────────────────────────── */
+  .helio-main { margin-top: clamp(14px, 3vw, 26px); }
+  .helio-main[hidden] { display: none; }
+  .helio-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 6px; }
+  .helio-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sky-dim); cursor: pointer; }
+  .helio-check input { accent-color: #d4af37; width: 15px; height: 15px; }
+  .helio-note { margin: 0 0 10px; }
+  .helio-table td .sub2 { display: block; font-size: 10.5px; color: var(--sky-dim); }
+  .helio-name { font-family: 'Lato', sans-serif; font-weight: 700; font-size: 15px; pointer-events: none; }
+  html[data-lang="ta"] .helio-name { font-size: 13px; }
+  .helio-sun-label { font-family: 'Lato', sans-serif; font-weight: 700; font-size: 15px; fill: #2a1200; }
+
   @media (max-width: 760px) {
     .sky-side { order: 3; }
     /* One line that scrolls on its own, rather than four wrapped lines of
@@ -535,6 +547,8 @@
     html[data-lang="ta"] .g-glyph { font-size: 21px; }
     .g-retro { font-size: 24px; }
     .earth-label { font-size: 24px; }
+    .helio-name, html[data-lang="ta"] .helio-name { font-size: 22px; }
+    .helio-sun-label { font-size: 22px; }
   }
 </style>
 </head>
@@ -629,6 +643,7 @@
   <label><input type="checkbox" id="tgNak" checked> <span data-i18n="sky.t_nak">Nakshatra ring</span></label>
   <label><input type="checkbox" id="tgFig" checked> <span data-i18n="sky.t_fig">Constellations</span></label>
   <label><input type="checkbox" id="tgBala" checked> <span data-i18n="sky.t_bala">Graha bala</span></label>
+  <label><input type="checkbox" id="tgHelio" checked> <span data-i18n="sky.t_helio">Seen from Surya</span></label>
 </div>
 </div>
 
@@ -689,7 +704,47 @@
   </aside>
 </div>
 
-
+<!-- The same instant seen from Surya, driven by the same clock and the same
+     ephemeris windows as the wheel above, so the two can be read together:
+     a vakri loop above is Bhumi overtaking (or being overtaken) below. -->
+<section class="sky-main helio-main" id="helioSection">
+  <div class="sky-stage">
+    <svg id="helioWheel" viewBox="0 0 1040 1040" role="img"
+         data-i18n-attr="aria-label:sky.helio_wheel_label"
+         aria-label="Surya at the centre with Bhumi and the grahas on their orbits."></svg>
+    <div class="sky-chip"><span data-i18n="sky.helio_chip">Seen from Surya</span></div>
+  </div>
+  <aside class="sky-side">
+    <div class="sky-card">
+      <h2 data-i18n="sky.helio_title">Heliocentric - the same moment seen from Surya</h2>
+      <p class="sky-light-intro" data-i18n="sky.helio_intro">Surya at the centre.</p>
+      <div class="helio-ctl">
+        <label class="sky-field">
+          <span data-i18n="sky.helio_scale">Scale</span>
+          <select id="helioScale">
+            <option value="fit" data-i18n="sky.hs_fit">All, distances squeezed</option>
+            <option value="inner" data-i18n="sky.hs_inner">True distances, to Sevvai</option>
+            <option value="true" data-i18n="sky.hs_true">True distances, to Sani</option>
+          </select>
+        </label>
+        <label class="helio-check"><input type="checkbox" id="helioLines" checked>
+          <span data-i18n="sky.helio_lines">Lines of sight from Bhumi</span></label>
+      </div>
+      <p class="sky-foot helio-note" id="helioNote"></p>
+      <table class="sky-table helio-table">
+        <thead>
+          <tr>
+            <th data-i18n="sky.tbl_graha">Graha</th>
+            <th data-i18n="sky.helio_geo">Geocentric</th>
+            <th data-i18n="sky.helio_helio">Heliocentric</th>
+            <th data-i18n="sky.helio_dist">From Surya</th>
+          </tr>
+        </thead>
+        <tbody id="helioRows"></tbody>
+      </table>
+    </div>
+  </aside>
+</section>
 
 <script>
 (function () {
@@ -1163,7 +1218,7 @@
     if (typeof data.ayanamsa === "number") ayanamsa = data.ayanamsa;
     if (data.nakshatras) { nakNames = data.nakshatras; if (mode === "snap") lagnaWords(); }
     return { stepMs: stepMs, startMs: startMs, spanMs: stepMs * (n - 1), n: n,
-             stepMin: data.step_minutes, lon: lon, spd: spd };
+             stepMin: data.step_minutes, lon: lon, spd: spd, helio: helioWindow(data) };
   }
 
   function askServer(startMs, stepMin, count) {
@@ -1171,7 +1226,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        start: utcStamp(startMs), step_minutes: stepMin, count: count
+        start: utcStamp(startMs), step_minutes: stepMin, count: count, helio: true
       })
     }).then(function (res) {
       return res.json().then(function (data) {
@@ -1979,7 +2034,8 @@
       }
     });
 
-    if (now - lastTrailAt > 50) { lastTrailAt = now; drawTrails(); }
+    if (now - lastTrailAt > 50) { lastTrailAt = now; drawTrails(); drawHelioTrails(); }
+    renderHelio(sample);
     renderLight(sample);
     drawRays(sample);
     renderBala(sample);
@@ -1987,6 +2043,7 @@
     if (Math.abs(Date.now() - lastTableMs) > 120) {
       lastTableMs = Date.now();
       updateTable(sample, sunLon);
+      updateHelioTable(sample);
       if (showBala) balaWords(sample);
     }
   }
@@ -2359,6 +2416,398 @@
     applySnapshot();
   });
 
+  // ── the heliocentric panel ─────────────────────────────────────────────
+  // The same instant seen from Surya. It reads the very windows the wheel
+  // above reads (each frame carries a `helio` block when asked for one), so
+  // both always show one moment and no second clock can drift. Same frame of
+  // reference as the wheel: sidereal Lahiri longitudes, Mesha 0 at the top,
+  // rasis clockwise - so a graha's place on the band means the same rasi in
+  // both drawings.
+  //
+  // Bhumi to a graha is the line the earth sees it along. At a true scale
+  // that line is exactly the graha's geocentric longitude (checked against
+  // the server's geocentric frame to 0.03 deg - the rest is light-time), and
+  // where it meets the band is the graha's rasi on the wheel above. A vakri
+  // loop up there is that line swinging back as Bhumi overtakes an outer
+  // graha, or an inner one overtakes Bhumi; down here every orbit runs
+  // forward.
+  var HELIO_CODES = ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn"];
+  // Mean distances, in AU, for the faint orbit guides only - the grahas
+  // themselves are drawn at their true, changing distance.
+  var HELIO_A = { Mercury: 0.387, Venus: 0.723, Earth: 1.0, Mars: 1.524,
+                  Jupiter: 5.203, Saturn: 9.537 };
+  // How far back an orbit's trace reaches, in days: most of a turn for the
+  // quick ones, as far as the history window goes for the slow ones.
+  var HELIO_PATH_DAYS = { Mercury: 80, Venus: 200, Earth: 330, Mars: 620,
+                          Jupiter: 4000, Saturn: 7300 };
+  var EARTH_STYLE = { fill: "#3a8ee6", ink: "#ffffff" };
+  var R_ORBIT_MAX = 410;           // the outermost orbit, inside the rasi band
+  var helioScale = "fit", helioShowLines = true, showHelio = true;
+
+  function helioWindow(data) {
+    if (!data.frames.length || !data.frames[0].helio) return null;
+    var n = data.frames.length;
+    var out = { lon: {}, spd: {}, rad: {}, rsp: {} };
+    HELIO_CODES.forEach(function (code) {
+      var L = new Float64Array(n), S = new Float64Array(n);
+      var R = new Float64Array(n), RS = new Float64Array(n);
+      var prev = null;
+      for (var i = 0; i < n; i++) {
+        var f = data.frames[i].helio[code];
+        var v = f[0];
+        if (prev !== null) {                       // unwrapped, as above
+          var d = v - ((prev % 360) + 360) % 360;
+          if (d > 180) d -= 360; else if (d < -180) d += 360;
+          v = prev + d;
+        }
+        L[i] = v; S[i] = f[1]; R[i] = f[2]; RS[i] = f[3];
+        prev = v;
+      }
+      out.lon[code] = L; out.spd[code] = S; out.rad[code] = R; out.rsp[code] = RS;
+    });
+    return out;
+  }
+
+  function hermite(p0, p1, m0, m1, f) {
+    var f2 = f * f, f3 = f2 * f;
+    return (2 * f3 - 3 * f2 + 1) * p0 + (f3 - 2 * f2 + f) * m0 +
+           (-2 * f3 + 3 * f2) * p1 + (f3 - f2) * m1;
+  }
+  // Longitude and distance from Surya, each by the same cubic as the wheel,
+  // each with its own rate as the tangent.
+  function sampleHelio(src, code, ms) {
+    var h = src && src.helio;
+    if (!h) return null;
+    var u = (ms - src.startMs) / src.stepMs;
+    var i = Math.floor(u);
+    if (i < 0) i = 0;
+    if (i > src.n - 2) i = src.n - 2;
+    var f = u - i;
+    if (f < 0) f = 0; else if (f > 1) f = 1;
+    var days = src.stepMs / DAY_MS;
+    var L = h.lon[code], S = h.spd[code], R = h.rad[code], RS = h.rsp[code];
+    var lon = hermite(L[i], L[i + 1], S[i] * days, S[i + 1] * days, f);
+    var lon2 = hermite(L[i], L[i + 1], S[i] * days, S[i + 1] * days, Math.min(1, f + 0.01));
+    var spd = f < 0.99 ? (lon2 - lon) / (0.01 * days) : S[i + 1];
+    var au = hermite(R[i], R[i + 1], RS[i] * days, RS[i + 1] * days, f);
+    return { lon: lon, spd: spd, au: au };
+  }
+  function sampleHelioBest(code, ms) {
+    if (buf && buf.helio && ms >= buf.startMs && ms <= buf.startMs + buf.spanMs) {
+      return sampleHelio(buf, code, ms);
+    }
+    if (hist && hist.helio && ms >= hist.startMs && ms <= hist.startMs + hist.spanMs) {
+      return sampleHelio(hist, code, ms);
+    }
+    return null;
+  }
+
+  // Screen radius for a distance in AU. "fit" squeezes by the square root so
+  // Budha and Sani share one drawing (directions from Surya stay true; lines
+  // from Bhumi only nearly so). The other two are linear, and only there does
+  // a line from Bhumi point exactly at the geocentric rasi. A graha beyond
+  // the drawn reach is pinned just outside it, still in its true direction.
+  var SCALES = {
+    fit:   { r: function (au) { return 34 + 376 * Math.sqrt(au / 10.1); }, max: 99,
+             sun: 22, disc: 14, moon: 26, node: 34 },
+    inner: { r: function (au) { return R_ORBIT_MAX * au / 1.7; }, max: 1.7,
+             sun: 18, disc: 14, moon: 26, node: 34 },
+    "true": { r: function (au) { return R_ORBIT_MAX * au / 10.1; }, max: 99,
+             sun: 8, disc: 8, moon: 14, node: 18 }
+  };
+  function helioR(au) {
+    var sc = SCALES[helioScale];
+    return au > sc.max ? R_ORBIT_MAX + 14 : sc.r(au);
+  }
+  function xyAt(lon, r) { return pt(lon, r); }
+
+  var hsvg = document.getElementById("helioWheel");
+  var hl = {};
+  ["field", "ticks", "labels", "orbits", "trails", "lines", "bodies"].forEach(function (name) {
+    hl[name] = el("g", { id: "helio-" + name }, hsvg);
+  });
+
+  el("circle", { cx: CX, cy: CY, r: R_SIGN_OUT, fill: "url(#gradField)" }, hl.field);
+  for (var hs = 0; hs < 12; hs++) {
+    var h0 = hs * 30;
+    var ha = pt(h0, R_SIGN_IN), hb = pt(h0, R_SIGN_OUT);
+    el("line", {
+      x1: ha[0].toFixed(1), y1: ha[1].toFixed(1), x2: hb[0].toFixed(1), y2: hb[1].toFixed(1),
+      stroke: "#d4af37", "stroke-opacity": 0.3, "stroke-width": 1
+    }, hl.ticks);
+    var hg = pt(h0 + 15, 492);
+    el("text", {
+      x: hg[0].toFixed(1), y: hg[1].toFixed(1), "class": "sign-glyph",
+      "text-anchor": "middle", "dominant-baseline": "middle"
+    }, hl.labels).textContent = SIGN_GLYPH[hs];
+    var hn = pt(h0 + 15, 458);
+    el("text", {
+      x: hn[0].toFixed(1), y: hn[1].toFixed(1), "class": "sign-name",
+      "text-anchor": "middle", "dominant-baseline": "middle",
+      "data-i18n-term": "sign:" + SIGNS[hs]
+    }, hl.labels).textContent = SIGNS[hs];
+  }
+  [R_SIGN_IN, R_SIGN_OUT].forEach(function (r) {
+    el("circle", { cx: CX, cy: CY, r: r, fill: "none", stroke: "#d4af37", "stroke-opacity": 0.35 }, hl.ticks);
+  });
+
+  function styleOf(code) { return code === "Earth" ? EARTH_STYLE : BY_CODE[code]; }
+
+  var orbitGuide = {};
+  HELIO_CODES.forEach(function (code) {
+    orbitGuide[code] = el("circle", {
+      cx: CX, cy: CY, r: 0, fill: "none", stroke: styleOf(code).fill,
+      "stroke-opacity": 0.22, "stroke-width": 1, "stroke-dasharray": "2 6"
+    }, hl.orbits);
+  });
+
+  // Surya, fixed at the centre.
+  var hSun = el("g", { transform: "translate(" + CX + "," + CY + ")" }, hl.bodies);
+  var hSunGlow = el("circle", { r: 34, fill: "#ffb020", "fill-opacity": 0.18 }, hSun);
+  var hSunDisc = el("circle", { r: 22, fill: BY_CODE.Sun.fill, stroke: "rgba(0,0,0,0.4)" }, hSun);
+  var hSunText = el("text", {
+    "class": "helio-sun-label", "text-anchor": "middle", "dominant-baseline": "central",
+    "data-i18n-term": "planet_abbr:Sun"
+  }, hSun);
+  hSunText.textContent = "Su";
+
+  var hnode = {};
+  HELIO_CODES.forEach(function (code) {
+    var st = styleOf(code);
+    var trail = el("path", { d: "", fill: "none", stroke: st.fill, "stroke-opacity": 0.5,
+                             "stroke-width": 2.4, "stroke-linecap": "round" }, hl.trails);
+    var line = el("line", { stroke: code === "Earth" ? "none" : st.fill, "stroke-opacity": 0.55,
+                            "stroke-width": 1.3, "stroke-dasharray": "6 5" }, hl.lines);
+    var hit = el("circle", { r: 6, fill: st.fill, stroke: "rgba(0,0,0,0.5)" }, hl.lines);
+    var g = el("g", { "class": "graha" }, hl.bodies);
+    var disc = el("circle", {
+      r: 14, fill: code === "Earth" ? "url(#gradEarth)" : st.fill,
+      stroke: code === "Earth" ? "#9fd0ff" : "rgba(0,0,0,0.45)", "stroke-width": 1
+    }, g);
+    var txt = el("text", { "class": "helio-name", fill: st.ink, "text-anchor": "middle",
+                           "dominant-baseline": "central" }, g);
+    if (code === "Earth") { txt.setAttribute("data-i18n", "sky.earth_abbr"); txt.textContent = "Bh"; }
+    else { txt.setAttribute("data-i18n-term", "planet_abbr:" + code); txt.textContent = code.slice(0, 2); }
+    hnode[code] = { g: g, disc: disc, txt: txt, trail: trail, line: line, hit: hit };
+  });
+  // The Sun's line of sight: from Bhumi through Surya, which is exactly
+  // where the wheel above puts Surya.
+  var sunLine = el("line", { stroke: BY_CODE.Sun.fill, "stroke-opacity": 0.55,
+                             "stroke-width": 1.3, "stroke-dasharray": "6 5" }, hl.lines);
+  var sunHit = el("circle", { r: 6, fill: BY_CODE.Sun.fill, stroke: "rgba(0,0,0,0.5)" }, hl.lines);
+
+  // Chandra and the nodes ride on Bhumi, at their geocentric longitudes:
+  // Chandra on a small circle round it (her true distance would be inside
+  // the earth's own disc at any of these scales), Rahu and Ketu at the two
+  // ends of one axis through it - the line where her orbit cuts the ecliptic.
+  var moonRing = el("circle", { r: 26, fill: "none", stroke: BY_CODE.Moon.fill,
+                                "stroke-opacity": 0.3, "stroke-dasharray": "2 4" }, hl.bodies);
+  var nodeAxis = el("line", { stroke: "#b89a80", "stroke-opacity": 0.6, "stroke-width": 1.4 }, hl.bodies);
+  function smallBody(code, r) {
+    var st = BY_CODE[code];
+    var g = el("g", { "class": "graha" }, hl.bodies);
+    var c = el("circle", { r: r, fill: st.fill, stroke: "rgba(255,255,255,0.35)", "stroke-width": 1 }, g);
+    return { g: g, c: c };
+  }
+  var hMoon = smallBody("Moon", 7), hRahu = smallBody("Rahu", 6), hKetu = smallBody("Ketu", 6);
+
+  function applyScale() {
+    var sc = SCALES[helioScale];
+    HELIO_CODES.forEach(function (code) {
+      var a = HELIO_A[code];
+      orbitGuide[code].setAttribute("r", a > sc.max ? 0 : sc.r(a).toFixed(1));
+      hnode[code].disc.setAttribute("r", code === "Earth" ? sc.disc + 1 : sc.disc);
+      hnode[code].txt.setAttribute("display", sc.disc < 10 ? "none" : "inline");
+    });
+    hSunDisc.setAttribute("r", sc.sun);
+    hSunGlow.setAttribute("r", sc.sun + 12);
+    hSunText.setAttribute("display", sc.sun < 12 ? "none" : "inline");
+    moonRing.setAttribute("r", sc.moon);
+    helioNote();
+    lastHelioTrailAt = -1e9;
+  }
+
+  function helioNote() {
+    var n = document.getElementById("helioNote");
+    if (n) n.textContent = I18N.t(helioScale === "fit" ? "sky.helio_note_fit" : "sky.helio_note_true");
+  }
+
+  // Where a ray from point (x, y) along unit (dx, dy) leaves the circle the
+  // band sits on.
+  function rayToBand(x, y, dx, dy) {
+    var ox = x - CX, oy = y - CY;
+    var b = ox * dx + oy * dy;
+    var c = ox * ox + oy * oy - R_SIGN_IN * R_SIGN_IN;
+    var t = -b + Math.sqrt(Math.max(0, b * b - c));
+    return [x + t * dx, y + t * dy];
+  }
+  function sightLine(lineEl, hitEl, ex, ey, px, py) {
+    var dx = px - ex, dy = py - ey, len = Math.sqrt(dx * dx + dy * dy);
+    if (!helioShowLines || len < 1e-6) {
+      lineEl.setAttribute("opacity", 0); hitEl.setAttribute("opacity", 0); return;
+    }
+    var end = rayToBand(ex, ey, dx / len, dy / len);
+    lineEl.setAttribute("x1", ex.toFixed(1)); lineEl.setAttribute("y1", ey.toFixed(1));
+    lineEl.setAttribute("x2", end[0].toFixed(1)); lineEl.setAttribute("y2", end[1].toFixed(1));
+    hitEl.setAttribute("cx", end[0].toFixed(1)); hitEl.setAttribute("cy", end[1].toFixed(1));
+    lineEl.setAttribute("opacity", 1); hitEl.setAttribute("opacity", 1);
+  }
+
+  var helioLast = null;            // the samples the table reads
+  function renderHelio(sample) {
+    if (!showHelio || !buf || !buf.helio) return;
+    var sc = SCALES[helioScale];
+    var hs = {};
+    HELIO_CODES.forEach(function (code) { hs[code] = sampleHelio(buf, code, shownMs); });
+    helioLast = hs;
+
+    var pos = {};
+    HELIO_CODES.forEach(function (code) {
+      var s = hs[code];
+      var p = xyAt(norm360(s.lon), helioR(s.au));
+      pos[code] = p;
+      hnode[code].g.setAttribute("transform", "translate(" + p[0].toFixed(2) + "," + p[1].toFixed(2) + ")");
+      hnode[code].g.setAttribute("opacity", s.au > sc.max ? 0.6 : 1);
+    });
+
+    var E = pos.Earth;
+    HELIO_CODES.forEach(function (code) {
+      if (code === "Earth") return;
+      sightLine(hnode[code].line, hnode[code].hit, E[0], E[1], pos[code][0], pos[code][1]);
+    });
+    sightLine(sunLine, sunHit, E[0], E[1], CX, CY);
+
+    moonRing.setAttribute("cx", E[0].toFixed(2));
+    moonRing.setAttribute("cy", E[1].toFixed(2));
+    function around(lon, r) {
+      return [E[0] + r * Math.sin(lon * DEG), E[1] - r * Math.cos(lon * DEG)];
+    }
+    var m = around(norm360(sample.Moon.lon), sc.moon);
+    hMoon.g.setAttribute("transform", "translate(" + m[0].toFixed(2) + "," + m[1].toFixed(2) + ")");
+    var ra = around(norm360(sample.Rahu.lon), sc.node);
+    var ke = around(norm360(sample.Ketu.lon), sc.node);
+    hRahu.g.setAttribute("transform", "translate(" + ra[0].toFixed(2) + "," + ra[1].toFixed(2) + ")");
+    hKetu.g.setAttribute("transform", "translate(" + ke[0].toFixed(2) + "," + ke[1].toFixed(2) + ")");
+    nodeAxis.setAttribute("x1", ra[0].toFixed(2)); nodeAxis.setAttribute("y1", ra[1].toFixed(2));
+    nodeAxis.setAttribute("x2", ke[0].toFixed(2)); nodeAxis.setAttribute("y2", ke[1].toFixed(2));
+  }
+
+  // Each orbit's recent trace, read back out of the windows every time like
+  // the wheel's paths - never accumulated.
+  var HELIO_PATH_POINTS = 120;
+  var lastHelioTrailAt = -1e9;
+  function drawHelioTrails() {
+    if (!showHelio) return;
+    var earliest = null;
+    if (hist && hist.helio) earliest = hist.startMs;
+    if (buf && buf.helio && (earliest === null || buf.startMs < earliest)) earliest = buf.startMs;
+    HELIO_CODES.forEach(function (code) {
+      var tr = hnode[code].trail;
+      if (!showPaths || earliest === null) { tr.setAttribute("d", ""); return; }
+      var reach = Math.min(HELIO_PATH_DAYS[code] * DAY_MS, shownMs - earliest);
+      if (reach <= 0) { tr.setAttribute("d", ""); return; }
+      var d = "", pen = false;
+      for (var k = HELIO_PATH_POINTS; k >= 0; k--) {
+        var s = sampleHelioBest(code, shownMs - reach * k / HELIO_PATH_POINTS);
+        if (!s) { pen = false; continue; }
+        var p = xyAt(norm360(s.lon), helioR(s.au));
+        d += (pen ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1);
+        pen = true;
+      }
+      tr.setAttribute("d", d);
+    });
+  }
+
+  // ── the comparison table ───────────────────────────────────────────────
+  var HELIO_TABLE = ["Sun", "Earth", "Moon", "Mercury", "Venus", "Mars",
+                     "Jupiter", "Saturn", "Rahu", "Ketu"];
+  var hrows = {};
+  (function buildHelioTable() {
+    var body = document.getElementById("helioRows");
+    HELIO_TABLE.forEach(function (code) {
+      var st = styleOf(code);
+      var tr = document.createElement("tr");
+      var tdName = document.createElement("td");
+      var chip = document.createElement("span");
+      chip.className = "g-chip";
+      chip.style.background = st.fill;
+      chip.style.color = st.ink;
+      var full = document.createElement("span");
+      if (code === "Earth") {
+        chip.setAttribute("data-i18n", "sky.earth_abbr"); chip.textContent = "Bh";
+        full.setAttribute("data-i18n", "sky.earth"); full.textContent = "Earth";
+      } else {
+        chip.setAttribute("data-i18n-term", "planet_abbr:" + code); chip.textContent = code.slice(0, 2);
+        full.setAttribute("data-i18n-term", "planet:" + code); full.textContent = code;
+      }
+      tdName.appendChild(chip); tdName.appendChild(full);
+      var tdGeo = document.createElement("td"), tdHel = document.createElement("td");
+      var tdDist = document.createElement("td");
+      tdDist.className = "num";
+      [tdName, tdGeo, tdHel, tdDist].forEach(function (td) { tr.appendChild(td); });
+      body.appendChild(tr);
+      hrows[code] = { geo: tdGeo, hel: tdHel, dist: tdDist };
+    });
+  })();
+
+  function placeCell(td, lon, spd, alwaysVakri) {
+    var L = norm360(lon);
+    var vakri = alwaysVakri || spd < 0;
+    td.innerHTML = "";
+    td.appendChild(document.createTextNode(
+      I18N.term("sign", SIGNS[Math.floor(L / 30)]) + " " + fmtDMS(L % 30)));
+    var sub = document.createElement("span");
+    sub.className = "sub2";
+    var badge = document.createElement("span");
+    badge.className = "badge " + (vakri ? "vakri" : "margi");
+    badge.textContent = I18N.t(vakri ? "sky.vakri" : "sky.margi");
+    sub.appendChild(badge);
+    sub.appendChild(document.createTextNode((spd >= 0 ? "+" : "") + spd.toFixed(3) + "°/" + I18N.t("sky.day_abbr")));
+    td.appendChild(sub);
+  }
+  function textCell(td, key) {
+    td.innerHTML = "";
+    var s = document.createElement("span");
+    s.className = "sub2";
+    s.textContent = I18N.t(key);
+    td.appendChild(s);
+  }
+
+  function updateHelioTable(sample) {
+    if (!showHelio || !helioLast) return;
+    HELIO_TABLE.forEach(function (code) {
+      var r = hrows[code];
+      var nodes = (code === "Rahu" || code === "Ketu");
+      if (code === "Earth") textCell(r.geo, "sky.helio_here");
+      else placeCell(r.geo, sample[code].lon, sample[code].spd, nodes);
+
+      var h = helioLast[code];
+      if (h) {
+        placeCell(r.hel, h.lon, h.spd, false);
+        r.dist.textContent = I18N.t("sky.helio_au", { n: h.au.toFixed(3) });
+      } else if (code === "Sun") {
+        textCell(r.hel, "sky.helio_centre");
+        r.dist.textContent = "";
+      } else {
+        textCell(r.hel, "sky.helio_with_earth");
+        r.dist.textContent = helioLast.Earth ? I18N.t("sky.helio_au", { n: helioLast.Earth.au.toFixed(3) }) : "";
+      }
+    });
+  }
+
+  document.getElementById("helioScale").addEventListener("change", function (e) {
+    helioScale = e.target.value;
+    applyScale();
+  });
+  bindToggle("helioLines", function (on) { helioShowLines = on; });
+  bindToggle("tgHelio", function (on) {
+    showHelio = on;
+    document.getElementById("helioSection").hidden = !on;
+    lastTableMs = 0;
+  });
+  applyScale();
+
+
   // ── the loop ───────────────────────────────────────────────────────────
   function frame(ts) {
     if (!lastTick) lastTick = ts;
@@ -2381,6 +2830,7 @@
   }
 
   I18N.onChange(function () {
+    helioNote();
     syncTransport();
     frameNote();
     lagnaWords();

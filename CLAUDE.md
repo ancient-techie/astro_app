@@ -385,6 +385,23 @@ playground gives them none - though they still hold their lord's sthana bala.
 
 The controls and toggles sit in `.sky-dock`, sticky at the top.
 
+### Seen from Surya (heliocentric panel)
+
+`#helioSection`, below the wheel, toggled by `tgHelio`; the JS is the block
+under `── the heliocentric panel`. It has **no clock or fetch of its own**: the
+page asks `/sky-positions` with `helio: true`, each frame then carries
+`helio: {Mercury..Saturn, Earth: [lon, deg/day, AU, AU/day]}` (`_helio_frame`,
+sidereal, `FLG_HELCTR`), and `buildWindow` keeps it as `buf.helio` /
+`hist.helio`, so both drawings always show one instant. Bhumi is the
+geocentric Sun + 180 deg, never a second call, so the two cannot disagree.
+Chandra, Rahu and Ketu ride on Bhumi at their geocentric longitudes.
+
+Three scales: `fit` (sqrt-squeezed, the default) and two linear ones. Only
+at a linear scale does the dashed line from Bhumi through a graha point
+exactly at its geocentric longitude - verified to 0.03 deg (light-time).
+The cheap invariant: in the panel's table, vakri only ever appears in the
+geocentric column.
+
 ### The light mix
 
 Each rasi is washed with the light of the grahas standing in it and the grahas
