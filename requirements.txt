@@ -4,7 +4,10 @@ gunicorn
 # also changed the defaults behind the numbers - active points, aspect orbs.
 # Moving up means porting to AstrologicalSubjectFactory *and* re-checking the
 # chart output, so pin to the 5.x line the app is written and tested against.
-kerykeion<6
+kerykeion<5.13
+# 5.13 swapped pyswisseph for libephemeris, but panchang.py and the sky
+# ephemeris import swisseph directly - so cap below it and name it here.
+pyswisseph
 # Same guard on the chart renderer: a new major would land unreviewed.
 jyotichart<7
 geopy
