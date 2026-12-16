@@ -202,7 +202,7 @@
   .dc-row-level { display: block; font-size: 10.5px; color: var(--muted-2); letter-spacing: 0.04em; }
   .dc-row-right { text-align: right; font-variant-numeric: tabular-nums; }
   .dc-row-left { display: block; font-size: 12.5px; font-weight: 700; color: var(--primary-2); white-space: nowrap; }
-  .dc-row-ends { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .dc-row-starts, .dc-row-ends { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
   .dc-bar {
     grid-column: 1 / -1;
     height: 3px;
@@ -542,6 +542,7 @@
         '<span class="dc-row-main"><span class="dc-row-lord"></span>' +
         '<span class="dc-row-level"></span></span>' +
         '<span class="dc-row-right"><span class="dc-row-left"></span>' +
+        '<span class="dc-row-starts"></span>' +
         '<span class="dc-row-ends"></span></span>' +
         '<span class="dc-bar"><i></i></span>';
       frag.appendChild(row);
@@ -551,6 +552,7 @@
         lord: row.querySelector(".dc-row-lord"),
         level: row.querySelector(".dc-row-level"),
         left: row.querySelector(".dc-row-left"),
+        starts: row.querySelector(".dc-row-starts"),
         ends: row.querySelector(".dc-row-ends"),
         bar: row.querySelector(".dc-bar i")
       });
@@ -793,6 +795,10 @@
         row.left.textContent = fast
           ? I18N.t("dc.too_fast")
           : fmtDur(r.period.start + r.period.dur - t) + " " + I18N.t("dc.left");
+        // Both edges, at the same precision, so a row reads as the span it
+        // covers rather than only how it finishes.
+        row.starts.textContent = I18N.t("dc.starts") + " " +
+          fmtBoundary(BIRTH_MS + r.period.start, r.period.dur);
         row.ends.textContent = I18N.t("dc.ends") + " " +
           fmtBoundary(BIRTH_MS + r.period.start + r.period.dur, r.period.dur);
         row.bar.style.width = (pFrac * 100).toFixed(2) + "%";
