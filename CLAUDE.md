@@ -58,6 +58,9 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `muhurtham.html` | ~650 | The Muhurtham finder page (`/muhurtham`): best three dates + a calendar of reasons |
 | `glossary.py` | ~620 | The vocabulary page's words: ~100 terms, each English + Tamil name and definition, see-also and where-in-the-app links; `check()` must return `[]` |
 | `glossary.html` | ~520 | The Vocabulary page (`/glossary`): search in both scripts, a chip per group, reference lists |
+| `rasi_palan.py` | ~260 | Daily rasi palan: `facts(day)` (the gochar from all twelve rasis, chandrashtamam windows, peyarchis; live from the ephemeris), `check()` (the gate a written day must pass), `feed()`; CLI `facts` / `check` |
+| `rasi_palan.html` | ~330 | The Rasi Palan page (`/rasi-palan`, feed at `/rasi-palan.json`): day arrows, your-rasi pin, a card per rasi |
+| `palan/YYYY-MM-DD.json` | — | One day's written palan, en + ta, committed each morning by a scheduled task; how to write one is in `PALAN.md` |
 
 `app.py` reads these HTML files at **import time**: `chart_playground.html`
 (`PLAYGROUND_HTML`), `strength_panel.html` (`STRENGTH_PANEL_HTML`),
