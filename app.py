@@ -62,6 +62,7 @@ import vargas
 import panchang
 import muhurtham
 import glossary
+import rasi_palan
 
 try:
     from geopy.geocoders import Nominatim
@@ -228,7 +229,7 @@ MANIFEST_JSON = json.dumps({
 #  - POST requests (/generate, the chart form submit) always need the
 #    server and are never intercepted.
 SERVICE_WORKER_JS = """
-const CACHE_NAME = "vedic-chart-v19";
+const CACHE_NAME = "vedic-chart-v20";
 const SHELL_URLS = [
   "/",
   "/play-with-chart",
@@ -236,6 +237,7 @@ const SHELL_URLS = [
   "/panchang",
   "/muhurtham",
   "/glossary",
+  "/rasi-palan",
   "/i18n.js",
   "/manifest.json",
   "/icon-192.png",
@@ -848,6 +850,18 @@ try:
 except FileNotFoundError:
     print("WARNING: glossary.html not found - /glossary will show a placeholder")
     GLOSSARY_HTML = "<!doctype html><meta charset=utf-8><title>Vocabulary</title><p>glossary.html is missing. __GLOSSARY__</p>"
+
+
+# The daily rasi palan. The gochar under it is worked out per request
+# (rasi_palan.facts); the prose is a file a day in palan/, written by a daily
+# job. The day's feed arrives through __PALAN__.
+_RASI_PALAN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rasi_palan.html")
+try:
+    with open(_RASI_PALAN_PATH, "r", encoding="utf-8") as _f:
+        RASI_PALAN_HTML = _f.read()
+except FileNotFoundError:
+    print("WARNING: rasi_palan.html not found - /rasi-palan will show a placeholder")
+    RASI_PALAN_HTML = "<!doctype html><meta charset=utf-8><title>Rasi Palan</title><p>rasi_palan.html is missing. __PALAN__</p>"
 
 
 @app.route("/play-with-chart")
@@ -3110,6 +3124,7 @@ PAGE_TEMPLATE = """
   <a class="porutham-btn" href="/porutham">&#128142; <span data-i18n="nav.porutham">10 Porutham</span></a>
   <a class="porutham-btn" href="/sky">&#129680; <span data-i18n="sky.open">Sky</span></a>
   <a class="porutham-btn" href="/panchang">&#128197; <span data-i18n="pan.open">Panchangam</span></a>
+  <a class="porutham-btn" href="/rasi-palan">&#9790; <span data-i18n="rp.open">Rasi Palan</span></a>
   <a class="porutham-btn" href="/muhurtham">&#10047; <span data-i18n="mu.open">Muhurtham</span></a>
   <a class="porutham-btn" href="/glossary">&#128214; <span data-i18n="gl.open">Vocabulary</span></a>
   <a class="admin-btn" href="/admin">&#9881; <span data-i18n="nav.admin">Admin</span></a>
@@ -6909,6 +6924,46 @@ def glossary_page():
         "lists": _glossary_lists(),
     }
     return Response(GLOSSARY_HTML.replace("__GLOSSARY__", _json_for_script(data)), mimetype="text/html")
+
+
+def _palan_day(raw):
+    """?date= as a date within a year either side of today (India), else today."""
+    from datetime import date as _date
+    day = rasi_palan.today()
+    try:
+        asked = _date.fromisoformat(raw or "")
+        if abs((asked - day).days) <= 366:
+            day = asked
+    except ValueError:
+        pass
+    return day
+
+
+def _palan_payload(day):
+    data = rasi_palan.feed(day)
+    data["today"] = rasi_palan.today().isoformat()
+    data["written_days"] = rasi_palan.written_days()[:60]
+    return data
+
+
+@app.route("/rasi-palan")
+def rasi_palan_page():
+    day = _palan_day(request.args.get("date"))
+    html = RASI_PALAN_HTML.replace("__PALAN__", _json_for_script(_palan_payload(day)))
+    resp = Response(html, mimetype="text/html")
+    # The day turns at midnight in India and a new palan lands soon after;
+    # a short shared cache keeps the ephemeris off every visit.
+    resp.headers["Cache-Control"] = "public, max-age=0, s-maxage=600"
+    return resp
+
+
+@app.route("/rasi-palan.json")
+def rasi_palan_json():
+    """The same feed for the page's day arrows and for a Home Screen widget."""
+    resp = jsonify(_palan_payload(_palan_day(request.args.get("date"))))
+    resp.headers["Cache-Control"] = "public, max-age=0, s-maxage=600"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
 
 
 @app.route("/muhurtham", methods=["GET", "POST"])

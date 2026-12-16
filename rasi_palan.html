@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<!-- ===========================================================================
+     The daily rasi palan - all twelve rasis for one day.
+
+     The /rasi-palan route fills __PALAN__ (write it nowhere else in this
+     file) with rasi_palan.feed(): the day's gochar from each rasi, which is
+     always exact, and the written palan folded into each rasi, which is null
+     until the daily job has written and passed check(). The day arrows ask
+     /rasi-palan.json for another day. Nothing here knows any astrology.
+
+     Its own file for the reason glossary.html is: Jinja never sees it.
+     Restart the server by hand after editing.
+     =========================================================================== -->
+<html lang="en" data-lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title data-i18n="rp.page_title">Rasi Palan &ndash; today's palan for all twelve rasis</title>
+<script>
+  (function () {
+    try {
+      var lang = window.localStorage.getItem("vedic-chart-lang");
+      if (lang === "en" || lang === "ta") {
+        document.documentElement.setAttribute("data-lang", lang);
+        document.documentElement.setAttribute("lang", lang);
+      }
+      var theme = window.localStorage.getItem("vedic-theme");
+      if (theme === "light" || theme === "dark") {
+        document.documentElement.setAttribute("data-theme", theme);
+      } else if (theme === "auto" && window.matchMedia
+                 && window.matchMedia("(prefers-color-scheme: light)").matches) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    } catch (err) {}
+  })();
+</script>
+<script src="/i18n.js"></script>
+<meta name="description" content="Daily rasi palan for all twelve rasis, in English and Tamil, written each morning from the day's real gochar, with chandrashtamam.">
+<meta name="theme-color" content="#0b0d17">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VedicChart">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Lato:wght@300;400;700&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --rp-bg: #0a0b16;
+    --rp-panel: rgba(255, 255, 255, 0.045);
+    --rp-panel-2: rgba(255, 255, 255, 0.08);
+    --rp-border: rgba(212, 175, 55, 0.22);
+    --rp-ink: #e4dac9;
+    --rp-dim: rgba(228, 218, 201, 0.66);
+    --rp-gold: #d4af37;
+    --rp-gold-soft: rgba(212, 175, 55, 0.1);
+    --rp-good: #6fcf8e;
+    --rp-off: rgba(228, 218, 201, 0.18);
+    --rp-cs: #ff8a7a;
+    --rp-cs-bg: rgba(255, 110, 90, 0.12);
+    --rp-sani: #b9a8f0;
+    --rp-sani-bg: rgba(150, 130, 230, 0.13);
+  }
+  html[data-theme="light"] {
+    --rp-bg: #f4efe4;
+    --rp-panel: rgba(32, 26, 12, 0.045);
+    --rp-panel-2: rgba(32, 26, 12, 0.08);
+    --rp-border: rgba(140, 110, 30, 0.3);
+    --rp-ink: #2b2415;
+    --rp-dim: rgba(43, 36, 21, 0.68);
+    --rp-gold: #8a6b14;
+    --rp-gold-soft: rgba(160, 125, 25, 0.12);
+    --rp-good: #1f7a3c;
+    --rp-off: rgba(43, 36, 21, 0.16);
+    --rp-cs: #b3261e;
+    --rp-cs-bg: rgba(179, 38, 30, 0.09);
+    --rp-sani: #5a46b0;
+    --rp-sani-bg: rgba(90, 70, 176, 0.1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: var(--rp-bg); color: var(--rp-ink);
+    font-family: 'Lato', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 16px 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+  }
+  html[data-lang="ta"] body { font-family: 'Noto Sans Tamil', 'Lato', sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+
+  .rp-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .rp-top h1 { font-family: 'Cinzel', serif; font-size: clamp(1.1rem, 3.8vw, 1.55rem); letter-spacing: 0.12em; color: var(--rp-gold); }
+  html[data-lang="ta"] .rp-top h1 { font-family: 'Noto Sans Tamil', serif; letter-spacing: 0.02em; }
+  .rp-top .sub { flex: 1 1 260px; min-width: 0; font-size: 12px; color: var(--rp-dim); line-height: 1.5; }
+  .rp-link {
+    font-size: 0.75rem; letter-spacing: 0.05em; padding: 8px 16px; border-radius: 20px;
+    border: 1.5px solid var(--rp-border); background: var(--rp-gold-soft);
+    color: var(--rp-gold); text-decoration: none; white-space: nowrap;
+  }
+  .lang-switch { flex-shrink: 0; display: inline-flex; gap: 2px; padding: 3px; border: 1.5px solid var(--rp-border); border-radius: 999px; background: var(--rp-gold-soft); }
+  .lang-switch button { padding: 5px 11px; font-size: 11px; font-weight: 700; color: var(--rp-dim); background: transparent; border: none; border-radius: 999px; cursor: pointer; }
+  .lang-switch button.active { background: linear-gradient(135deg, #d4af37 0%, #f0d878 100%); color: #1c1710; }
+
+  .rp-dock {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 10px 12px; margin: 0 -4px 14px; border: 1px solid var(--rp-border); border-radius: 14px;
+    background: var(--rp-bg);
+  }
+  .rp-day { display: flex; align-items: center; gap: 6px; flex: 1 1 280px; min-width: 0; }
+  .rp-btn {
+    min-width: 36px; height: 36px; padding: 0 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--rp-border); background: var(--rp-panel); color: var(--rp-ink); font-size: 13px; font-family: inherit;
+  }
+  .rp-btn:disabled { opacity: 0.4; cursor: default; }
+  .rp-date { flex: 1; min-width: 0; text-align: center; line-height: 1.25; }
+  .rp-date b { display: block; font-size: 15px; color: var(--rp-gold); }
+  .rp-date span { display: block; font-size: 11.5px; color: var(--rp-dim); }
+  .rp-dock select, .rp-dock input[type=date] {
+    height: 36px; border-radius: 10px; border: 1px solid var(--rp-border); background: var(--rp-panel);
+    color: var(--rp-ink); padding: 0 8px; font-family: inherit; font-size: 13px; max-width: 100%;
+  }
+  .rp-dock select option { color: #111; }
+
+  .rp-sky { border: 1px solid var(--rp-border); border-radius: 14px; background: var(--rp-panel); padding: 14px 16px; margin-bottom: 14px; }
+  .rp-sky h2 { font-size: 13px; letter-spacing: 0.06em; color: var(--rp-gold); font-weight: 700; margin-bottom: 4px; }
+  .rp-sky .line { font-size: 13.5px; line-height: 1.6; }
+  .rp-sky .dim { color: var(--rp-dim); font-size: 12px; }
+  .rp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .rp-chip { font-size: 12px; padding: 4px 9px; border-radius: 999px; background: var(--rp-panel-2); white-space: nowrap; }
+  .rp-chip b { font-weight: 700; }
+
+  .rp-notice { font-size: 13px; line-height: 1.5; color: var(--rp-dim); border: 1px dashed var(--rp-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
+  .rp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .rp-card { border: 1px solid var(--rp-border); border-radius: 14px; background: var(--rp-panel); padding: 14px 16px; min-width: 0; }
+  .rp-card.mine { border-color: var(--rp-gold); box-shadow: inset 3px 0 0 var(--rp-gold); }
+  .rp-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .rp-name { font-size: 18px; font-weight: 700; }
+  .rp-other { font-size: 12.5px; color: var(--rp-dim); }
+  .rp-mine-tag { margin-left: auto; font-size: 11px; color: var(--rp-gold); font-weight: 700; }
+  .rp-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+  .rp-tag { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; text-decoration: none; }
+  .rp-tag.cs { color: var(--rp-cs); background: var(--rp-cs-bg); }
+  .rp-tag.sani { color: var(--rp-sani); background: var(--rp-sani-bg); }
+  .rp-score { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--rp-dim); margin-top: 6px; }
+  .rp-dots { display: inline-flex; gap: 3px; }
+  .rp-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--rp-off); }
+  .rp-dots i.on { background: var(--rp-good); }
+  .rp-summary { font-size: 14px; line-height: 1.6; margin-top: 10px; }
+  .rp-areas { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 10px; font-size: 13px; line-height: 1.5; }
+  .rp-areas dt { color: var(--rp-gold); font-weight: 700; white-space: nowrap; }
+  .rp-areas dd { color: var(--rp-ink); min-width: 0; }
+  .rp-moon { font-size: 12px; color: var(--rp-dim); margin-top: 8px; }
+  .rp-foot { font-size: 12px; line-height: 1.6; color: var(--rp-dim); margin-top: 18px; }
+  @media (max-width: 560px) {
+    .rp-grid { grid-template-columns: minmax(0, 1fr); }
+    .rp-dock { position: static; }
+    .rp-dock select, .rp-dock input[type=date] { flex: 1 1 140px; }
+    .rp-areas { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .rp-areas dt { font-size: 11.5px; letter-spacing: 0.04em; }
+    .rp-areas dd { margin-bottom: 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="rp-top">
+  <h1 data-i18n="rp.title">Rasi Palan</h1>
+  <p class="sub" data-i18n="rp.subtitle">The day's gochar for every rasi, counted from the Moon's sign as the tradition does, with a palan written from it each morning.</p>
+  <div class="lang-switch" role="group" data-i18n-attr="aria-label:lang.label" aria-label="Language">
+    <button type="button" data-lang-btn="en">EN</button>
+    <button type="button" data-lang-btn="ta">&#2980;&#2990;&#3007;&#2996;&#3021;</button>
+  </div>
+  <a class="rp-link" href="/" data-i18n="pg.back">Back to Generator</a>
+</header>
+
+<div class="rp-dock">
+  <div class="rp-day">
+    <button type="button" class="rp-btn" id="rpPrev" data-i18n-attr="aria-label:rp.prev;title:rp.prev">&#8249;</button>
+    <div class="rp-date"><b id="rpDate"></b><span id="rpDateSub"></span></div>
+    <button type="button" class="rp-btn" id="rpNext" data-i18n-attr="aria-label:rp.next;title:rp.next">&#8250;</button>
+    <button type="button" class="rp-btn" id="rpToday" data-i18n="rp.today">Today</button>
+  </div>
+  <input type="date" id="rpPick" data-i18n-attr="aria-label:rp.pick_day;title:rp.pick_day">
+  <select id="rpMine" data-i18n-attr="aria-label:rp.my_rasi"></select>
+</div>
+
+<section class="rp-sky" aria-labelledby="rpSkyH">
+  <h2 id="rpSkyH" data-i18n="rp.sky">The day's sky</h2>
+  <div id="rpSky"></div>
+</section>
+
+<p class="rp-notice" id="rpNotice" hidden></p>
+<main class="rp-grid" id="rpGrid"></main>
+<p class="rp-foot" data-i18n="rp.note">Each palan is read from the gochar counted from the Moon's rasi (janma rasi).</p>
+
+</div>
+
+<script id="rpData" type="application/json">__PALAN__</script>
+<script>
+(function () {
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("rpData").textContent);
+  var MINE_KEY = "vedic-palan-rasi";
+  var SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
+               "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"];
+  var GRAHAS = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"];
+  var AREAS = ["work", "money", "health", "family"];
+  var $ = function (id) { return document.getElementById(id); };
+  var mine = null;
+  try { mine = localStorage.getItem(MINE_KEY); } catch (err) {}
+  if (SIGNS.indexOf(mine) === -1) mine = null;
+
+  function t(k, p) { return I18N.t(k, p); }
+  function lang() { return I18N.lang === "ta" ? "ta" : "en"; }
+  function term(kind, v) { return I18N.term(kind, v); }
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+  // Times arrive as local ISO strings at the day's place; the clock is theirs.
+  function hm(iso) { return iso.slice(11, 16); }
+  // The card names its rasi in both scripts, whichever language is on.
+  var TA_SIGN = { Aries: "மேஷம்", Taurus: "ரிஷபம்", Gemini: "மிதுனம்", Cancer: "கடகம்", Leo: "சிம்மம்",
+    Virgo: "கன்னி", Libra: "துலாம்", Scorpio: "விருச்சிகம்", Sagittarius: "தனுசு", Capricorn: "மகரம்",
+    Aquarius: "கும்பம்", Pisces: "மீனம்" };
+  function dateLabel(iso) {
+    var d = new Date(iso + "T00:00:00Z");
+    return d.toLocaleDateString(lang() === "ta" ? "ta-IN" : "en-IN",
+      { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  }
+  function shift(iso, n) {
+    var d = new Date(iso + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  // A window of the day: whole day, from, until, or both ends.
+  function span(w) {
+    var whole0 = w.start === DATA.sunrise, whole1 = w.end === DATA.next_sunrise;
+    if (whole0 && whole1) return t("rp.all_day");
+    if (whole0) return t("rp.until", { time: hm(w.end) });
+    if (whole1) return t("rp.from", { time: hm(w.start) });
+    return hm(w.start) + "–" + hm(w.end);
+  }
+
+  function renderDock() {
+    $("rpDate").textContent = dateLabel(DATA.date);
+    var tm = DATA.tamil || {};
+    $("rpDateSub").textContent = (tm.month ? term("tamil_month", tm.month) + " " + tm.day + " · " : "") +
+      t("rp.day_runs", { place: DATA.place });
+    $("rpToday").disabled = DATA.date === DATA.today;
+    $("rpPick").value = DATA.date;
+    var sel = $("rpMine"), html = '<option value="">' + esc(t("rp.my_rasi_none")) + "</option>";
+    SIGNS.forEach(function (s) {
+      html += '<option value="' + s + '"' + (s === mine ? " selected" : "") + ">" + esc(term("sign", s)) + "</option>";
+    });
+    sel.innerHTML = html;
+  }
+
+  function renderSky() {
+    var out = [], moon = DATA.moon;
+    out.push('<p class="line">' + moon.map(function (m) {
+      return esc(t("rp.moon_in", { sign: term("sign", m.sign) })) + " <span class=\"dim\">(" + esc(span(m)) + ")</span>";
+    }).join(" · ") + "</p>");
+    DATA.peyarchi.filter(function (p) { return p.graha !== "Moon"; }).forEach(function (p) {
+      out.push('<p class="line">' + esc(t("rp.peyarchi", { graha: term("planet", p.graha), sign: term("sign", p.to), time: hm(p.at) })) + "</p>");
+    });
+    var tith = DATA.tithi.map(function (x) {
+      return term("paksha", x.paksha) + " " + term("tithi", x.name) + " (" + t("rp.until", { time: hm(x.end) }) + ")";
+    });
+    var nak = DATA.nakshatra.map(function (x) {
+      return term("nakshatra", x.name) + " (" + t("rp.until", { time: hm(x.end) }) + ")";
+    });
+    out.push('<p class="dim">' + esc(term("vara", DATA.vara)) + " · " + esc(tith[0]) + " · " + esc(nak[0]) + "</p>");
+    out.push('<div class="rp-chips">' + GRAHAS.map(function (g) {
+      return '<span class="rp-chip"><b>' + esc(term("planet", g)) + "</b> " + esc(term("sign", DATA.grahas[g].sign)) + "</span>";
+    }).join("") + "</div>");
+    $("rpSky").innerHTML = out.join("");
+  }
+
+  function card(r) {
+    var l = lang(), other = l === "ta" ? "en" : "ta", p = r.palan ? r.palan[l] : null;
+    var h = '<article class="rp-card' + (r.sign === mine ? " mine" : "") + '" id="' + r.sign.toLowerCase() + '">';
+    h += '<div class="rp-head"><span class="rp-name">' + esc(term("sign", r.sign)) + "</span>" +
+      '<span class="rp-other">' + esc(other === "ta" ? TA_SIGN[r.sign] : r.sign) + "</span>" +
+      (r.sign === mine ? '<span class="rp-mine-tag">' + esc(t("rp.mine")) + "</span>" : "") + "</div>";
+    var tags = "";
+    r.chandrashtamam.forEach(function (w) {
+      tags += '<a class="rp-tag cs" href="/glossary#chandrashtamam">' + esc(t("rp.cs")) + " · " + esc(span(w)) + "</a>";
+    });
+    if (r.sani) {
+      var gl = r.sani === "ashtama" ? "ashtama_sani" : r.sani === "ardhashtama" ? "ardhashtama_sani" : "sade_sati";
+      tags += '<a class="rp-tag sani" href="/glossary#' + gl + '">' + esc(t("ss.short_" + r.sani)) + "</a>";
+    }
+    if (tags) h += '<div class="rp-tags">' + tags + "</div>";
+    h += '<div class="rp-score"><span class="rp-dots" aria-hidden="true">' + GRAHAS.map(function (g) {
+      return "<i" + (r.favourable.indexOf(g) !== -1 ? ' class="on"' : "") + ' title="' + esc(term("planet", g)) + '"></i>';
+    }).join("") + "</span>" + esc(t("rp.score", { n: r.favourable.length })) + "</div>";
+    if (p) {
+      h += '<p class="rp-summary">' + esc(p.summary) + "</p><dl class=\"rp-areas\">";
+      AREAS.forEach(function (a) { h += "<dt>" + esc(t("rp." + a)) + "</dt><dd>" + esc(p[a]) + "</dd>"; });
+      h += "</dl>";
+    }
+    h += '<p class="rp-moon">' + r.moon_houses.map(function (n) {
+      return esc(t("rp.moon_house", { n: I18N.ordinal(n) }));
+    }).join(" → ") + "</p>";
+    return h + "</article>";
+  }
+
+  function renderGrid() {
+    var list = DATA.rasis.slice();
+    if (mine) list.sort(function (a, b) { return (b.sign === mine) - (a.sign === mine); });
+    $("rpGrid").innerHTML = list.map(card).join("");
+    var n = $("rpNotice");
+    n.hidden = DATA.written;
+    n.textContent = DATA.written ? "" : t(DATA.date === DATA.today ? "rp.not_written"
+      : DATA.date > DATA.today ? "rp.not_yet" : "rp.not_written_other");
+  }
+
+  function render() { renderDock(); renderSky(); renderGrid(); }
+
+  var busy = false;
+  function go(iso) {
+    if (busy || !iso) return;
+    busy = true;
+    fetch("/rasi-palan.json?date=" + encodeURIComponent(iso))
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        DATA = d;
+        history.replaceState(null, "", d.date === d.today ? "/rasi-palan" : "/rasi-palan?date=" + d.date);
+        render();
+      })
+      .catch(function () {})
+      .then(function () { busy = false; });
+  }
+
+  $("rpPrev").addEventListener("click", function () { go(shift(DATA.date, -1)); });
+  $("rpNext").addEventListener("click", function () { go(shift(DATA.date, 1)); });
+  $("rpToday").addEventListener("click", function () { go(DATA.today); });
+  $("rpPick").addEventListener("change", function () { go(this.value); });
+  $("rpMine").addEventListener("change", function () {
+    mine = this.value || null;
+    try { if (mine) localStorage.setItem(MINE_KEY, mine); else localStorage.removeItem(MINE_KEY); } catch (err) {}
+    renderGrid();
+    if (mine) window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  I18N.onChange(render);
+  render();
+})();
+</script>
+</body>
+</html>
