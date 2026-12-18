@@ -6992,6 +6992,28 @@ def dasha_seed_json():
     return resp
 
 
+@app.route("/sky-day.json")
+def sky_day_json():
+    """A day and a bit of sky for the Sky Now widget: 30 hourly frames from
+    ?start=YYYY-MM-DDTHH:00 (UTC), each graha [longitude, degrees a day], as
+    /sky-positions gives them. GET, unlike /sky-positions, because a Home
+    Screen widget can only be checked through a GET, and because the answer
+    depends on the hour alone, so a shared cache serves every phone.
+    """
+    from datetime import datetime as _dt
+    try:
+        start = _dt.strptime(request.args.get("start", "").strip(), "%Y-%m-%dT%H:%M").replace(minute=0)
+        if not (_SKY_MIN_YEAR <= start.year < _SKY_MAX_YEAR):
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "start=YYYY-MM-DDTHH:00 (UTC) is required"}), 400
+    resp = jsonify({"start": start.strftime("%Y-%m-%dT%H:%M"), "step_minutes": 60, "count": 30,
+                    "frames": _sky_frames(start, 60, 30)})
+    resp.headers["Cache-Control"] = "public, max-age=3600, s-maxage=31536000"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
 @app.route("/rasi-palan.json")
 def rasi_palan_json():
     """The same feed for the page's day arrows and for a Home Screen widget."""
