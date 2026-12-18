@@ -6957,6 +6957,41 @@ def rasi_palan_page():
     return resp
 
 
+@app.route("/dasha-seed.json")
+def dasha_seed_json():
+    """The Dasha Clock's seed for a birth given only by numbers - for a Home
+    Screen widget that has no form. ?date=YYYY-MM-DD&time=HH:MM&lat=&lng=&tz=
+    (tz optional: worked out from the place). No name is asked for or kept;
+    the answer depends only on the inputs, so it caches for good.
+    """
+    from datetime import date as _date
+    from zoneinfo import ZoneInfo
+    a = request.args
+    try:
+        d = _date.fromisoformat(a.get("date", ""))
+        hh, mm = (int(x) for x in a.get("time", "").split(":"))
+        lat, lng = float(a.get("lat", "")), float(a.get("lng", ""))
+        if not (1900 <= d.year <= 2100 and 0 <= hh < 24 and 0 <= mm < 60 and -90 <= lat <= 90 and -180 <= lng <= 180):
+            raise ValueError
+        tz = a.get("tz") or _tz_at(lat, lng) or "Asia/Kolkata"
+        ZoneInfo(tz)
+    except Exception:
+        return jsonify({"error": "date=YYYY-MM-DD, time=HH:MM, lat, lng and an IANA tz are required"}), 400
+    subject = build_vedic_subject("Widget", d.year, d.month, d.day, hh, mm, lat, lng, tz, "")
+    seed = dasha_clock_seed(subject)
+    abs_pos = subject.moon["abs_pos"] % 360.0
+    seed.update({
+        "tz": tz,
+        "moon_sign": SIGN_NAME_FULL[subject.moon["sign"]],
+        "nakshatra": NAKSHATRA_NAMES[int(abs_pos // NAKSHATRA_SPAN)],
+        "pada": int((abs_pos % NAKSHATRA_SPAN) // (NAKSHATRA_SPAN / 4)) + 1,
+    })
+    resp = jsonify(seed)
+    resp.headers["Cache-Control"] = "public, max-age=86400, s-maxage=31536000"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
 @app.route("/rasi-palan.json")
 def rasi_palan_json():
     """The same feed for the page's day arrows and for a Home Screen widget."""
