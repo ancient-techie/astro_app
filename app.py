@@ -7168,6 +7168,14 @@ def admin_logout():
     return redirect(url_for("admin_login"))
 
 
+@app.route("/db-status")
+def db_status():
+    """Which database the site is on and whether it answers. Never the address."""
+    resp = jsonify(storage.status())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.route("/admin")
 @admin_required
 def admin_panel():

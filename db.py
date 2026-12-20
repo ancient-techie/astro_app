@@ -20,26 +20,77 @@ Render (and Heroku) hand out connection strings that start with
 prefix is rewritten automatically below.
 """
 
+import logging
 import os
 from datetime import datetime
 
-from sqlalchemy import create_engine, Column, Integer, String, DateTime
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy import (create_engine, Boolean, Column, DateTime, ForeignKey, Integer, String)
+from sqlalchemy.orm import declarative_base, relationship, sessionmaker
+from sqlalchemy.pool import NullPool
 
 _DEFAULT_SQLITE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local.db")
 
-_raw_url = os.environ.get("DATABASE_URL", "").strip()
+# DATABASE_URL is what this app has always read. POSTGRES_URL is the name the
+# Neon integration on Vercel also writes, so either one is enough.
+_raw_url = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
 if not _raw_url:
     _raw_url = f"sqlite:///{_DEFAULT_SQLITE_PATH}"
 elif _raw_url.startswith("postgres://"):
     _raw_url = _raw_url.replace("postgres://", "postgresql://", 1)
+# SQLAlchemy 2.1 made psycopg 3 the default driver for a bare "postgresql://";
+# the driver installed here is psycopg2 (requirements.txt), so name it.
+if _raw_url.startswith("postgresql://"):
+    _raw_url = _raw_url.replace("postgresql://", "postgresql+psycopg2://", 1)
 
-# pool_pre_ping checks each connection before using it and transparently
-# reconnects if it went stale - important for hosted free-tier Postgres,
-# which tends to drop idle connections while this app is asleep.
-engine = create_engine(_raw_url, pool_pre_ping=True, future=True)
+BACKEND = "sqlite" if _raw_url.startswith("sqlite") else "postgresql"
+
+# On Vercel each function instance is short-lived and frozen between requests,
+# so a pool would hold connections Neon has already closed. NullPool opens one
+# per request and closes it after - Neon's own pooler (the "-pooler" host in
+# its connection string) does the pooling on its side. Elsewhere a normal pool;
+# pool_pre_ping reconnects if a connection went stale while the app slept.
+_engine_args = {"pool_pre_ping": True, "future": True}
+if BACKEND == "postgresql" and os.environ.get("VERCEL"):
+    _engine_args = {"poolclass": NullPool, "future": True}
+engine = create_engine(_raw_url, **_engine_args)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, future=True)
 Base = declarative_base()
+
+
+class User(Base):
+    """One person who signs in. Charts are not stored: each is worked out
+    afresh from a Profile's birth details, as for a guest."""
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String(320), unique=True, nullable=False, index=True)
+    name = Column(String(200))
+    google_sub = Column(String(255), unique=True)   # Google's stable id for the account
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_login_at = Column(DateTime, default=datetime.utcnow)
+
+    profiles = relationship("Profile", back_populates="user", cascade="all, delete-orphan")
+
+
+class Profile(Base):
+    """One person's birth details, saved by a user: themselves or family."""
+    __tablename__ = "profiles"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    relation = Column(String(30), default="self")   # self, spouse, son, daughter, father, mother, other
+    is_self = Column(Boolean, default=False)         # the one the site opens on
+    city = Column(String(200))
+    dob = Column(String(10))   # "YYYY-MM-DD", as the form sends it
+    tob = Column(String(5))    # "HH:MM"
+    lat = Column(String(50))
+    lng = Column(String(50))
+    tz = Column(String(100))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = relationship("User", back_populates="profiles")
 
 
 class BirthRecord(Base):
@@ -59,8 +110,28 @@ class BirthRecord(Base):
 
 
 def init_db():
-    """Create the table if it doesn't exist yet. Safe to call every startup."""
-    Base.metadata.create_all(bind=engine)
+    """Create the tables that don't exist yet. Safe to call every startup.
+
+    A database that can't be reached must not take the whole site down with
+    it - charts need no database - so a failure is logged and the app starts
+    anyway; only saving is affected until the database answers again.
+    """
+    try:
+        Base.metadata.create_all(bind=engine)
+        return True
+    except Exception as exc:   # noqa: BLE001 - any driver error, logged and survived
+        logging.getLogger(__name__).warning("database unavailable at startup (%s): %s", BACKEND, exc)
+        return False
+
+
+def status():
+    """Which database is in use and whether it answers - never the address."""
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+        return {"database": BACKEND, "ok": True}
+    except Exception:   # noqa: BLE001
+        return {"database": BACKEND, "ok": False}
 
 
 def _row_to_dict(row):
