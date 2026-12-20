@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+# The local development database holds real people's birth details:
+# it stays on the machine and never goes into this public repository.
+local.db
