@@ -119,12 +119,20 @@ def init_db():
     it - charts need no database - so a failure is logged and the app starts
     anyway; only saving is affected until the database answers again.
     """
-    try:
-        Base.metadata.create_all(bind=engine)
-        return True
-    except Exception as exc:   # noqa: BLE001 - any driver error, logged and survived
-        logging.getLogger(__name__).warning("database unavailable at startup (%s): %s", BACKEND, exc)
-        return False
+    # Two instances starting at once can both find a table missing and both
+    # create it; the loser gets a duplicate-key error from Postgres. A second
+    # try then finds the table there and has nothing left to do.
+    import time
+    for attempt in (1, 2):
+        try:
+            Base.metadata.create_all(bind=engine)
+            return True
+        except Exception as exc:   # noqa: BLE001 - any driver error, logged and survived
+            if attempt == 1:
+                time.sleep(0.5)
+                continue
+            logging.getLogger(__name__).warning("database unavailable at startup (%s): %s", BACKEND, exc)
+    return False
 
 
 def status():
