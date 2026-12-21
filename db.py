@@ -96,6 +96,20 @@ class Profile(Base):
     user = relationship("User", back_populates="profiles")
 
 
+class LoginCode(Base):
+    """A 6-digit sign-in code emailed to someone. Only a keyed hash of the
+    code is kept, so a copy of the database cannot be used to sign in."""
+    __tablename__ = "login_codes"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String(320), nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, default=0)   # wrong guesses so far
+    used = Column(Boolean, default=False)
+
+
 class BirthRecord(Base):
     __tablename__ = "birth_records"
 

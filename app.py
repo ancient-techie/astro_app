@@ -44,6 +44,7 @@ import re
 import hmac
 import hashlib
 import json
+from datetime import timedelta
 import base64
 import tempfile
 import urllib.parse
@@ -113,9 +114,15 @@ elif _session_seed:
     app.secret_key = hmac.new(_session_seed.encode(), b"astro_app session key v1", hashlib.sha256).hexdigest()
 else:
     app.secret_key = "dev-only-secret-change-me"
-app.config.update(SESSION_COOKIE_SECURE=IN_PRODUCTION, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+app.config.update(SESSION_COOKIE_SECURE=IN_PRODUCTION, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  PERMANENT_SESSION_LIFETIME=timedelta(days=30))   # a sign-in lasts a month
 
 storage.init_db()
+
+# Sign-in by emailed code (auth.py): /login, /login/code, /logout, /account.
+import auth  # noqa: E402 - needs the app's secret key set first
+app.register_blueprint(auth.bp)
+app.jinja_env.globals["signed_in_email"] = auth.current_user_email
 
 # Password for the /admin panel. With ADMIN_PASSWORD unset, a local run keeps
 # the old "admin" for convenience, but the live site switches the admin login
@@ -3140,6 +3147,8 @@ PAGE_TEMPLATE = """
   <a class="porutham-btn" href="/rasi-palan">&#9790; <span data-i18n="rp.open">Rasi Palan</span></a>
   <a class="porutham-btn" href="/muhurtham">&#10047; <span data-i18n="mu.open">Muhurtham</span></a>
   <a class="porutham-btn" href="/glossary">&#128214; <span data-i18n="gl.open">Vocabulary</span></a>
+  {% if signed_in_email() %}<a class="porutham-btn" href="/account">&#128100; <span data-i18n="au.account">My account</span></a>
+  {% else %}<a class="porutham-btn" href="/login">&#128100; <span data-i18n="nav.sign_in">Sign in</span></a>{% endif %}
   <a class="admin-btn" href="/admin">&#9881; <span data-i18n="nav.admin">Admin</span></a>
   <button id="installBtn" class="install-btn" type="button">&#128241; <span data-i18n="nav.install">Install</span></button>
 </div>
@@ -7170,6 +7179,10 @@ def admin_login():
         next_url = url_for("admin_panel")
     error = None
     if not ADMIN_PASSWORD:
+        # No admin password on this site: the admin signs in with the emailed
+        # code instead (ADMIN_EMAIL, else the address that sends the codes).
+        if auth.mail_ready() or not IN_PRODUCTION:
+            return redirect(url_for("auth.login", next=next_url))
         return render_template_string(ADMIN_LOGIN_TEMPLATE, error="admin.off", next=next_url), 503
     if request.method == "POST":
         if hmac.compare_digest(request.form.get("password", "").encode(), ADMIN_PASSWORD.encode()):
