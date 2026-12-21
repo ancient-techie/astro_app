@@ -41,6 +41,8 @@ Run:
 
 import os
 import re
+import hmac
+import hashlib
 import json
 import base64
 import tempfile
@@ -95,22 +97,33 @@ except ImportError:  # reportlab/svglib missing - the app loses only PDF export
 
 app = Flask(__name__)
 
-# Signs session cookies (used for the admin login). Set a real SECRET_KEY
-# env var in production - anyone who can guess this can forge an admin
-# session, so the fallback below is only OK for local development.
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-secret-change-me")
+# Signs session cookies (the admin login now, user sign-in next). Anyone who
+# can guess this can forge a session. SECRET_KEY wins when it is set; on a
+# host where it is not, the key is derived from the database password the
+# Neon integration already keeps secret there - so production gets a strong
+# key nobody had to type or see, and it stays the same across deploys.
+# (Changing that database password signs everyone out, which is harmless.)
+# Only a local run with no database secret falls back to the dev key.
+IN_PRODUCTION = bool(os.environ.get("VERCEL"))
+_session_seed = next((os.environ[k] for k in ("ASTRO_PGPASSWORD", "ASTRO_DATABASE_URL", "DATABASE_URL")
+                      if os.environ.get(k)), None)
+if os.environ.get("SECRET_KEY"):
+    app.secret_key = os.environ["SECRET_KEY"]
+elif _session_seed:
+    app.secret_key = hmac.new(_session_seed.encode(), b"astro_app session key v1", hashlib.sha256).hexdigest()
+else:
+    app.secret_key = "dev-only-secret-change-me"
+app.config.update(SESSION_COOKIE_SECURE=IN_PRODUCTION, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
 storage.init_db()
 
-# Password for the /admin panel. Set ADMIN_PASSWORD in the environment
-# before deploying - the fallback here is only for local development.
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
-if not ADMIN_PASSWORD:
-    ADMIN_PASSWORD = "admin"
-    print(
-        "WARNING: ADMIN_PASSWORD is not set - the /admin panel is using the "
-        "insecure default password 'admin'. Set ADMIN_PASSWORD before deploying."
-    )
+# Password for the /admin panel. With ADMIN_PASSWORD unset, a local run keeps
+# the old "admin" for convenience, but the live site switches the admin login
+# off: a guessable password on a public site is worse than no login at all.
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD") or (None if IN_PRODUCTION else "admin")
+if not os.environ.get("ADMIN_PASSWORD"):
+    print("NOTE: ADMIN_PASSWORD is not set - " + ("the admin login is switched off." if IN_PRODUCTION
+          else "the local /admin panel uses the dev password 'admin'."))
 
 
 def admin_required(view):
@@ -7150,10 +7163,16 @@ def download_pdf():
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
-    next_url = request.args.get("next") or request.form.get("next") or url_for("admin_panel")
+    next_url = request.args.get("next") or request.form.get("next") or ""
+    # Only a path on this site: "//evil.example" or a full address would send
+    # a freshly signed-in admin somewhere else.
+    if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
+        next_url = url_for("admin_panel")
     error = None
+    if not ADMIN_PASSWORD:
+        return render_template_string(ADMIN_LOGIN_TEMPLATE, error="admin.off", next=next_url), 503
     if request.method == "POST":
-        if request.form.get("password") == ADMIN_PASSWORD:
+        if hmac.compare_digest(request.form.get("password", "").encode(), ADMIN_PASSWORD.encode()):
             session["is_admin"] = True
             return redirect(next_url)
         # A translation key rather than a sentence, so the login page can
