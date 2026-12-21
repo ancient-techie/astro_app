@@ -31,8 +31,11 @@ from sqlalchemy.pool import NullPool
 _DEFAULT_SQLITE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local.db")
 
 # DATABASE_URL is what this app has always read. POSTGRES_URL is the name the
-# Neon integration on Vercel also writes, so either one is enough.
-_raw_url = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+# Neon integration on Vercel also writes. This project's integration was set
+# up with the prefix "ASTRO_", so it wrote ASTRO_DATABASE_URL (the pooled
+# address) instead: the first of these that is set wins.
+_URL_NAMES = ("DATABASE_URL", "POSTGRES_URL", "ASTRO_DATABASE_URL", "ASTRO_POSTGRES_URL")
+_raw_url = next((os.environ[k] for k in _URL_NAMES if os.environ.get(k, "").strip()), "").strip()
 if not _raw_url:
     _raw_url = f"sqlite:///{_DEFAULT_SQLITE_PATH}"
 elif _raw_url.startswith("postgres://"):
