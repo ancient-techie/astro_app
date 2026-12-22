@@ -73,9 +73,36 @@ def _send(email, code):
         f"{SITE_NAME} உள்நுழைவுக் குறியீடு: {code}\n"
         f"இது {CODE_MINUTES} நிமிடங்கள் செல்லும். நீங்கள் கேட்கவில்லை என்றால் இந்த மின்னஞ்சலைப் புறக்கணிக்கவும்.\n"
     )
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=15) as smtp:
-        smtp.login(_mail_from(), os.environ["GMAIL_APP_PASSWORD"].strip().replace(" ", ""))
-        smtp.send_message(msg)
+    password = os.environ["GMAIL_APP_PASSWORD"].strip().replace(" ", "")
+    # Port 465 (TLS from the start) first, then 587 (STARTTLS): some hosts'
+    # networks drop one of the two. A refused login is final - the other port
+    # would refuse it too.
+    last = None
+    for port in (465, 587):
+        stage = "connect"
+        try:
+            if port == 465:
+                smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=15)
+            else:
+                smtp = smtplib.SMTP("smtp.gmail.com", 587, timeout=15)
+            with smtp:
+                if port == 587:
+                    stage = "starttls"
+                    smtp.ehlo()
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
+                stage = "login"
+                smtp.login(_mail_from(), password)
+                stage = "send"
+                smtp.send_message(msg)
+            return
+        except smtplib.SMTPAuthenticationError as exc:
+            log.warning("gmail port %s: login refused (%s)", port, exc.smtp_code)
+            raise
+        except Exception as exc:   # noqa: BLE001 - try the other port
+            log.warning("gmail port %s failed at %s: %s %s", port, stage, type(exc).__name__, str(exc)[:200])
+            last = exc
+    raise last
 
 
 def current_user_email():
