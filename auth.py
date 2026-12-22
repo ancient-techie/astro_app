@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 
 CODE_MINUTES = 10
 MAX_GUESSES = 5
-RESEND_SECONDS = 60
+RESEND_SECONDS = 30
 PER_EMAIL_15MIN = 3
 SITE_PER_HOUR = 60
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
