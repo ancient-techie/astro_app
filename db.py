@@ -24,7 +24,7 @@ import logging
 import os
 from datetime import datetime
 
-from sqlalchemy import (create_engine, Boolean, Column, DateTime, ForeignKey, Integer, String)
+from sqlalchemy import (create_engine, text, Boolean, Column, DateTime, ForeignKey, Integer, String)
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -210,6 +210,35 @@ def save_birth_record(form):
         session.add(record)
         session.commit()
         return record.id
+    finally:
+        session.close()
+
+
+def import_birth_records(rows):
+    """Copy saved charts from an older database (rows as dicts with the
+    BirthRecord columns, timestamps as ISO strings), keeping their dates.
+    A chart already here - same name, city, date and time of birth - is
+    skipped, so running it twice adds nothing. Returns how many were added.
+    """
+    session = SessionLocal()
+    try:
+        if BACKEND == "postgresql":
+            # Two cold starts can run this at once; one waits for the other.
+            session.execute(text("SELECT pg_advisory_xact_lock(724011)"))
+        added = 0
+        for r in rows:
+            if session.query(BirthRecord).filter_by(
+                    name=r["name"], city=r.get("city"), dob=r.get("dob"), tob=r.get("tob")).first():
+                continue
+            when = {k: datetime.fromisoformat(r[k]) for k in ("created_at", "updated_at") if r.get(k)}
+            session.add(BirthRecord(**{k: r.get(k) for k in
+                                       ("name", "city", "dob", "tob", "lat", "lng", "tz", "style")}, **when))
+            added += 1
+        session.commit()
+        return added
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 

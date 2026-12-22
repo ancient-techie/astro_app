@@ -40,6 +40,7 @@ Run:
 """
 
 import os
+import sys
 import re
 import hmac
 import hashlib
@@ -118,6 +119,16 @@ app.config.update(SESSION_COOKIE_SECURE=IN_PRODUCTION, SESSION_COOKIE_HTTPONLY=T
                   PERMANENT_SESSION_LIFETIME=timedelta(days=30))   # a sign-in lasts a month
 
 storage.init_db()
+
+# A one-off hand-over of the charts saved before the move to Postgres. They
+# are people's birth details, so they travel in a Sensitive Vercel setting,
+# never through the (public) repo; the setting is emptied once they land.
+if os.environ.get("IMPORT_BIRTH_RECORDS", "").strip().startswith("["):
+    try:
+        _added = storage.import_birth_records(json.loads(os.environ["IMPORT_BIRTH_RECORDS"]))
+        print(f"imported {_added} saved chart(s) from the old database", file=sys.stderr)
+    except Exception as _exc:   # noqa: BLE001 - never stop the site over this
+        print(f"saved-chart import failed: {type(_exc).__name__}", file=sys.stderr)
 
 # Sign-in by emailed code (auth.py): /login, /login/code, /logout, /account.
 import auth  # noqa: E402 - needs the app's secret key set first
