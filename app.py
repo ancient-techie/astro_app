@@ -126,7 +126,8 @@ storage.init_db()
 if os.environ.get("IMPORT_BIRTH_RECORDS", "").strip().startswith("["):
     try:
         _added = storage.import_birth_records(json.loads(os.environ["IMPORT_BIRTH_RECORDS"]))
-        print(f"imported {_added} saved chart(s) from the old database", file=sys.stderr)
+        print(f"imported {_added} saved chart(s) from the old database; "
+              f"{len(storage.list_birth_records())} saved in all", file=sys.stderr)
     except Exception as _exc:   # noqa: BLE001 - never stop the site over this
         print(f"saved-chart import failed: {type(_exc).__name__}", file=sys.stderr)
 
