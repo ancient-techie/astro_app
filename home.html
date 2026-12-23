@@ -1,0 +1,277 @@
+<!-- The home page's own parts, shown only while no chart is on screen.
+     app.py splits this file at the HOME-BODY marker: the part above goes in
+     as a direct child of .layout (so on a phone the welcome sits above the
+     form), the part below replaces the old empty-state card in .results.
+     The part after HOME-ALWAYS goes on every render of the page (the
+     folded place details belong to the form, which the results page has
+     too). It is a file of its own, read at import and injected with | safe, so
+     none of PAGE_TEMPLATE's Python/Jinja escaping applies in here. -->
+<style>
+  /* Desktop: the form keeps the left column the whole way down; the welcome,
+     today and the tiles stack in the right one. */
+  @media (min-width: 960px) {
+    .layout.is-home { grid-template-rows: auto 1fr; }
+    .layout.is-home > .home-hero { grid-column: 2; grid-row: 1; }
+    .layout.is-home > .form-card { grid-column: 1; grid-row: 1 / span 2; }
+    .layout.is-home > .results { grid-column: 2; grid-row: 2; }
+  }
+
+  .home-hero { padding: 6px 4px 0; }
+  .home-hero__eyebrow {
+    margin: 0 0 8px; font-size: 0.78rem; letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .home-hero__title {
+    margin: 0 0 10px; font-family: 'Cinzel', serif; font-weight: 700;
+    font-size: clamp(1.45rem, 5.6vw, 2.2rem); line-height: 1.2;
+    color: var(--gold);
+  }
+  .home-hero__lead { margin: 0; max-width: 46em; color: var(--text); line-height: 1.55; font-size: 0.98rem; }
+
+  .home-body { display: flex; flex-direction: column; gap: 20px; }
+
+  /* ── Today ─────────────────────────────────────────────────────────── */
+  .today-card { padding: 20px; }
+  .today-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .today-title { margin: 0; font-family: 'Cinzel', serif; font-size: 1.15rem; color: var(--gold); letter-spacing: 0.06em; }
+  .today-date { margin: 4px 0 0; color: var(--text); font-size: 0.95rem; }
+  .today-date small { color: var(--muted); font-size: inherit; }
+  .today-place { margin: 0; color: var(--muted); font-size: 0.82rem; }
+  .today-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px;
+    margin: 16px 0 0; padding: 0;
+  }
+  @media (min-width: 560px) { .today-grid { grid-template-columns: repeat(3, 1fr); } }
+  .today-grid > div { min-width: 0; }
+  .today-grid dt { margin: 0 0 3px; font-size: 0.74rem; letter-spacing: 0.06em; color: var(--muted); }
+  .today-grid dd { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .today-grid dd small { display: block; font-weight: 400; font-size: 0.8rem; color: var(--muted); }
+  .today-grid .warn dd { color: var(--danger-text); }
+  .today-state { margin: 16px 0 4px; color: var(--muted); font-size: 0.92rem; }
+  .today-foot { margin: 16px 0 0; display: flex; justify-content: flex-end; }
+  .home-more {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+    border: 1px solid var(--border); border-radius: 999px;
+    color: var(--gold); text-decoration: none; font-weight: 600; font-size: 0.9rem;
+  }
+  .home-more:hover { background: var(--primary-grad-soft); }
+
+  /* ── Tiles ─────────────────────────────────────────────────────────── */
+  .home-section-title {
+    margin: 4px 4px 0; font-family: 'Cinzel', serif; font-size: 1.05rem;
+    letter-spacing: 0.06em; color: var(--gold);
+  }
+  .home-tiles { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 0; padding: 0; list-style: none; }
+  @media (min-width: 560px) { .home-tiles { grid-template-columns: 1fr 1fr; } }
+  .home-tile {
+    display: flex; align-items: flex-start; gap: 14px; height: 100%; box-sizing: border-box;
+    padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface); color: var(--text); text-decoration: none;
+    transition: border-color .15s ease, transform .15s ease;
+  }
+  .home-tile:hover { border-color: var(--gold); transform: translateY(-1px); }
+  .home-tile__ico {
+    flex: none; display: grid; place-items: center; width: 42px; height: 42px;
+    border-radius: 12px; background: var(--primary-grad-soft); font-size: 1.25rem;
+  }
+  .home-tile__name { display: block; margin: 1px 0 3px; font-weight: 700; color: var(--gold); }
+  .home-tile__text { display: block; font-size: 0.88rem; line-height: 1.45; color: var(--muted); }
+
+</style>
+
+<section class="home-hero" aria-labelledby="homeTitle">
+  <p class="home-hero__eyebrow" data-i18n="home.eyebrow">Sidereal &middot; Lahiri ayanamsa &middot; in English and Tamil</p>
+  <h1 class="home-hero__title" id="homeTitle" data-i18n="home.title">Your jathagam, read the traditional way</h1>
+  <p class="home-hero__lead" data-i18n="home.lead">Give a birth date, time and place to see the rasi and navamsa charts, every dasa down to sookshma, graha bala and today's gochar.</p>
+</section>
+<!-- HOME-BODY -->
+<div class="home-body">
+  <section class="card today-card" aria-labelledby="todayTitle">
+    <div class="today-head">
+      <div>
+        <h2 class="today-title" id="todayTitle" data-i18n="home.today">Today</h2>
+        <p class="today-date" id="todayDate"></p>
+      </div>
+      <p class="today-place" id="todayPlace"></p>
+    </div>
+    <p class="today-state" id="todayState" data-i18n="pan.loading">Loading&hellip;</p>
+    <dl class="today-grid" id="todayGrid" hidden></dl>
+    <div class="today-foot">
+      <a class="home-more" href="/panchang"><span data-i18n="home.full_panchang">Full panchangam</span> &rarr;</a>
+    </div>
+  </section>
+
+  <h2 class="home-section-title" data-i18n="home.explore">More to explore</h2>
+  <ul class="home-tiles">
+    <li><a class="home-tile" href="/rasi-palan">
+      <span class="home-tile__ico" aria-hidden="true">&#9790;</span>
+      <span><span class="home-tile__name" data-i18n="rp.open">Rasi Palan</span>
+        <span class="home-tile__text" data-i18n="home.t_palan">Today's palan for all twelve rasis.</span></span></a></li>
+    <li><a class="home-tile" href="/panchang">
+      <span class="home-tile__ico" aria-hidden="true">&#128197;</span>
+      <span><span class="home-tile__name" data-i18n="pan.open">Panchangam</span>
+        <span class="home-tile__text" data-i18n="home.t_panchang">Every limb of the day, Rahu kalam and horai, for your town.</span></span></a></li>
+    <li><a class="home-tile" href="/porutham">
+      <span class="home-tile__ico" aria-hidden="true">&#128142;</span>
+      <span><span class="home-tile__name" data-i18n="nav.porutham">10 Porutham</span>
+        <span class="home-tile__text" data-i18n="home.t_porutham">Marriage matching from two stars, or from two full charts.</span></span></a></li>
+    <li><a class="home-tile" href="/muhurtham">
+      <span class="home-tile__ico" aria-hidden="true">&#10047;</span>
+      <span><span class="home-tile__name" data-i18n="mu.open">Muhurtham</span>
+        <span class="home-tile__text" data-i18n="home.t_muhurtham">Good days for a wedding, a house-warming or a new vehicle.</span></span></a></li>
+    <li><a class="home-tile" href="/sky">
+      <span class="home-tile__ico" aria-hidden="true">&#129680;</span>
+      <span><span class="home-tile__name" data-i18n="sky.open">Sky</span>
+        <span class="home-tile__text" data-i18n="home.t_sky">The nine grahas, moving as they move now.</span></span></a></li>
+    <li><a class="home-tile" href="/glossary">
+      <span class="home-tile__ico" aria-hidden="true">&#128214;</span>
+      <span><span class="home-tile__name" data-i18n="gl.open">Vocabulary</span>
+        <span class="home-tile__text" data-i18n="home.t_glossary">Every word on this site, explained in both languages.</span></span></a></li>
+  </ul>
+</div>
+
+<script>
+(function () {
+  // The place the Panchangam page last used (it keeps it here), else Chennai.
+  var PLACE_KEY = "vedic-panchang-place";
+  var place = { place: "Chennai", lat: 13.0827, lng: 80.2707, tz: "Asia/Kolkata" };
+  try {
+    var saved = JSON.parse(localStorage.getItem(PLACE_KEY) || "null");
+    if (saved && isFinite(saved.lat) && isFinite(saved.lng) && saved.tz) place = saved;
+  } catch (err) {}
+
+  var grid = document.getElementById("todayGrid");
+  var stateEl = document.getElementById("todayState");
+  var dateEl = document.getElementById("todayDate");
+  var placeEl = document.getElementById("todayPlace");
+  var data = null;
+
+  function t(k, p) { return I18N.t(k, p); }
+  function term(kind, k) { return I18N.term(kind, k); }
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+  // The place's wall clock, as the Panchangam page prints it.
+  function clock(iso) {
+    var m = /T(\d{2}):(\d{2}):(\d{2})/.exec(iso || "");
+    if (!m) return t("pan.none");
+    var mins = (+m[1]) * 60 + (+m[2]) + (+m[3] >= 30 ? 1 : 0);
+    var h = Math.floor(mins / 60) % 24, mi = mins % 60;
+    // A no-break space, so "1:33 PM" never splits across two lines.
+    return (h % 12 || 12) + ":" + (mi < 10 ? "0" : "") + mi + "\u00a0" + t(h < 12 ? "pan.am" : "pan.pm");
+  }
+  // Whichever row is running now; before sunrise's first row, the first.
+  function current(rows) {
+    var now = Date.now();
+    for (var i = 0; i < rows.length; i++) {
+      if (now >= Date.parse(rows[i].start) && now < Date.parse(rows[i].end)) return rows[i];
+    }
+    return rows[0];
+  }
+  function cell(label, value, sub, cls) {
+    return '<div' + (cls ? ' class="' + cls + '"' : '') + '><dt>' + esc(label) + '</dt><dd>' + esc(value) +
+      (sub ? '<small>' + esc(sub) + '</small>' : '') + '</dd></div>';
+  }
+  function range(k) { return clock(data[k].start) + " \u2013 " + clock(data[k].end); }
+
+  function render() {
+    if (!data) return;
+    placeEl.textContent = place.place || "";
+    var d = new Date(data.date + "T12:00:00Z"), civil = data.date;
+    try {
+      civil = d.toLocaleDateString(I18N.lang === "ta" ? "ta-IN" : "en-GB",
+        { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    } catch (err) {}
+    var tamil = data.tamil ? t("pan.tamil_fmt", { month: term("tamil_month", data.tamil.month), day: data.tamil.day }) : "";
+    dateEl.innerHTML = esc(civil) + (tamil ? ' <small>&middot; ' + esc(tamil) + '</small>' : "");
+
+    var ti = current(data.tithi), nk = current(data.nakshatra), yo = current(data.yoga), mr = current(data.moon_rasi);
+    grid.innerHTML =
+      cell(t("pan.tithi"), term("paksha", ti.paksha) + " " + term("tithi", ti.name), t("pan.upto", { time: clock(ti.end) })) +
+      cell(t("pan.nakshatra"), term("nakshatra", nk.name), t("pan.upto", { time: clock(nk.end) })) +
+      cell(t("pan.moon_rasi"), term("sign", mr.sign), t("pan.upto", { time: clock(mr.end) })) +
+      cell(t("pan.yoga"), term("yoga", yo.name), t("pan.upto", { time: clock(yo.end) })) +
+      cell(t("pan.sunrise"), clock(data.sunrise), t("pan.sunset") + " " + clock(data.sunset)) +
+      cell(t("pan.rahu"), range("rahu_kalam"), t("pan.yama") + " " + range("yamagandam"), "warn");
+    grid.hidden = false;
+    stateEl.hidden = true;
+  }
+
+  function load() {
+    fetch("/panchang-data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat: place.lat, lng: place.lng, tz: place.tz, rising: place.rising || undefined })
+    }).then(function (res) {
+      if (!res.ok) throw new Error("pan");
+      return res.json();
+    }).then(function (j) {
+      data = j;
+      render();
+    }).catch(function () {
+      stateEl.hidden = false;
+      stateEl.setAttribute("data-i18n", "home.today_err");
+      stateEl.textContent = t("home.today_err");
+    });
+  }
+
+  function start() {
+    load();
+    I18N.onChange(render);
+    // A limb ends while the page sits open: show the next one.
+    setInterval(render, 60000);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+</script>
+<!-- HOME-ALWAYS -->
+<style>
+  /* Under the fixed gradient, so a long page or an overscroll never shows white. */
+  html { background-color: var(--bg); }
+
+  /* The form's place details, folded away: Confirm place fills them. */
+  .place-adv { margin: 10px 0 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .place-adv > summary {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px;
+    cursor: pointer; list-style: none; color: var(--text);
+  }
+  .place-adv > summary::-webkit-details-marker { display: none; }
+  .place-adv > summary::after { content: "\25BE"; margin-left: auto; color: var(--muted); transition: transform .15s ease; }
+  .place-adv[open] > summary::after { transform: rotate(180deg); }
+  .place-adv__label { flex: none; white-space: nowrap; font-weight: 600; font-size: 0.9rem; }
+  .place-adv__value {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted); font-size: 0.82rem;
+  }
+  .place-adv__body { padding: 0 12px 12px; }
+  .place-adv__body > .row:first-child .field-label { margin-top: 4px; }
+</style>
+<script>
+(function () {
+  // The folded place details: its summary line mirrors the three fields, and
+  // it opens by itself when the browser wants one of them filled in.
+  var box = document.getElementById("placeAdv");
+  if (!box) return;
+  var lat = document.getElementById("lat"), lng = document.getElementById("lng"), tz = document.getElementById("tz");
+  var out = document.getElementById("placeAdvValue");
+  function show() {
+    var a = parseFloat(lat.value), b = parseFloat(lng.value);
+    out.textContent = (isFinite(a) && isFinite(b) ? a.toFixed(2) + ", " + b.toFixed(2) : "") +
+      (tz.value ? " \u00b7 " + tz.value : "");
+  }
+  [lat, lng, tz].forEach(function (el) {
+    el.addEventListener("input", show);
+    el.addEventListener("invalid", function () { box.open = true; });
+  });
+  // Confirm place writes the fields from script, which fires no event: watch
+  // its status line instead, which it always rewrites when it lands.
+  var status = document.getElementById("geoStatus");
+  if (status && window.MutationObserver) {
+    new MutationObserver(show).observe(status, { childList: true, characterData: true, subtree: true });
+  }
+  show();
+})();
+</script>

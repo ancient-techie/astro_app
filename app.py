@@ -829,6 +829,15 @@ _STRENGTH_PANEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 with open(_STRENGTH_PANEL_PATH, "r", encoding="utf-8") as _f:
     STRENGTH_PANEL_HTML = _f.read()
 
+# The home page's parts (home.html): the welcome, then Today and the tiles -
+# both only while no chart is on screen - and the always-on script for the
+# form's folded place details. Globals, so every render of the page has them.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "home.html"), encoding="utf-8") as _f:
+    _home = _f.read()
+_home_top, _home_rest = _home.split("<!-- HOME-BODY -->")
+_home_body, _home_always = _home_rest.split("<!-- HOME-ALWAYS -->")
+app.jinja_env.globals.update(home_hero=_home_top, home_body=_home_body, home_always=_home_always)
+
 # The Dasha Clock overlay - nine Vimshottari levels running live. Same escape
 # hatch again: it is one slab of SVG/CSS/JS, and in its own file its template
 # literals never meet Jinja. Injected with {{ dasha_clock | safe }}.
@@ -3166,7 +3175,8 @@ PAGE_TEMPLATE = """
   <button id="installBtn" class="install-btn" type="button">&#128241; <span data-i18n="nav.install">Install</span></button>
 </div>
 
-<div class="layout{% if charts %} form-collapsed{% endif %}">
+<div class="layout{% if charts %} form-collapsed{% elif not error %} is-home{% endif %}">
+  {% if not charts and not error %}{{ home_hero | safe }}{% endif %}
   <form class="card form-card{% if charts %} collapsed{% endif %}" method="POST" action="/generate">
     {% if charts %}
     <div class="form-head">
@@ -3204,21 +3214,27 @@ PAGE_TEMPLATE = """
       </div>
     </div>
 
-    <div class="row">
-      <div>
-        <label class="field-label" for="lat" data-i18n="form.lat">Latitude</label>
-        <input type="number" step="any" id="lat" name="lat" value="{{ form.lat }}" placeholder="19.0760" required>
+    <details class="place-adv" id="placeAdv">
+      <summary><span class="place-adv__label" data-i18n="home.place_details">Place details</span>
+        <span class="place-adv__value" id="placeAdvValue"></span></summary>
+      <div class="place-adv__body">
+      <div class="row">
+        <div>
+          <label class="field-label" for="lat" data-i18n="form.lat">Latitude</label>
+          <input type="number" step="any" id="lat" name="lat" value="{{ form.lat }}" placeholder="19.0760" required>
+        </div>
+        <div>
+          <label class="field-label" for="lng" data-i18n="form.lng">Longitude</label>
+          <input type="number" step="any" id="lng" name="lng" value="{{ form.lng }}" placeholder="72.8777" required>
+        </div>
       </div>
-      <div>
-        <label class="field-label" for="lng" data-i18n="form.lng">Longitude</label>
-        <input type="number" step="any" id="lng" name="lng" value="{{ form.lng }}" placeholder="72.8777" required>
-      </div>
-    </div>
-    <small class="hint" data-i18n="form.latlng_hint">Filled in automatically by "Confirm place", or type them in yourself.</small>
+      <small class="hint" data-i18n="form.latlng_hint">Filled in automatically by "Confirm place", or type them in yourself.</small>
 
-    <label class="field-label" for="tz" data-i18n="form.tz">Timezone (IANA name)</label>
-    <input type="text" id="tz" name="tz" value="{{ form.tz }}" placeholder="Asia/Kolkata" required>
-    <small class="hint" data-i18n="form.tz_hint">e.g. Asia/Kolkata, America/New_York, Europe/London</small>
+      <label class="field-label" for="tz" data-i18n="form.tz">Timezone (IANA name)</label>
+      <input type="text" id="tz" name="tz" value="{{ form.tz }}" placeholder="Asia/Kolkata" required>
+      <small class="hint" data-i18n="form.tz_hint">e.g. Asia/Kolkata, America/New_York, Europe/London</small>
+      </div>
+    </details>
 
     <label class="field-label" data-i18n="form.style">Chart style</label>
     <div class="segmented">
@@ -4318,13 +4334,11 @@ PAGE_TEMPLATE = """
         })();
       </script>
     {% else %}
-      <div class="card placeholder-card">
-        <div class="ph-icon">&#10022;</div>
-        <span data-i18n="results.placeholder">Fill in the birth details and tap "Generate Chart" to see the natal chart here.</span>
-      </div>
+      {{ home_body | safe }}
     {% endif %}
   </div>
 </div>
+{{ home_always | safe }}
 
 <script>
   // "Confirm place" - geocode the typed birth city on the server (geopy /
