@@ -253,8 +253,26 @@ def _style_set(font, bold_font, shaping):
 _SVG_TEXT_TAG_RE = re.compile(r"<text\b(?![^>]*\bfont-family=)")
 
 
+_RETRO_TSPAN_RE = re.compile(r'<tspan class="retro"[^>]*>([^<]*)</tspan>')
+
+
+_CSS_VAR_RE = re.compile(r"var\(--[\w-]+,\s*([^)]+)\)")
+
+
+def _flatten_retro(svg_markup):
+    """The web chart raises the retrograde mark in a <tspan> (app.py,
+    _style_chart_svg); svglib draws no tspan, so write it back inline. Its
+    colours are CSS variables for the page's two themes; svglib reads no
+    CSS, so each takes its fallback - the navy chart the PDF always had."""
+    svg = _CSS_VAR_RE.sub(r"\1", _RETRO_TSPAN_RE.sub(r"(\1)", svg_markup))
+    # Written out as "(R)" the mark is three times as wide as the raised
+    # letter the page draws, so the planets step down to the size their
+    # ~54px seats hold with it.
+    return svg.replace(".planet { font-weight: 700; font-size: 21px;", ".planet { font-weight: 700; font-size: 15px;")
+
+
 def _apply_svg_font(svg_markup, font):
-    return _SVG_TEXT_TAG_RE.sub(f'<text font-family="{font}"', svg_markup)
+    return _SVG_TEXT_TAG_RE.sub(f'<text font-family="{font}"', _flatten_retro(svg_markup))
 
 
 def _shape_drawing_text(node, font):
@@ -376,6 +394,7 @@ def _charts_block(styles, charts, lang, font=None):
         svg = svgs.get(lang) or next(iter(svgs.values()), None)
         if svg is None:
             continue
+        svg = _flatten_retro(svg)
         if font:
             svg = _apply_svg_font(svg, font)
         drawing = _svg_drawing(svg, cell_width - 12, max_height=78 * mm, font=font)

@@ -72,8 +72,9 @@
   .home-tile:hover { border-color: var(--gold); transform: translateY(-1px); }
   .home-tile__ico {
     flex: none; display: grid; place-items: center; width: 42px; height: 42px;
-    border-radius: 12px; background: var(--primary-grad-soft); font-size: 1.25rem;
+    border-radius: 12px; background: var(--primary-grad-soft); color: var(--gold);
   }
+  .home-tile__ico .ico { width: 22px; height: 22px; }
   .home-tile__name { display: block; margin: 1px 0 3px; font-weight: 700; color: var(--gold); }
   .home-tile__text { display: block; font-size: 0.88rem; line-height: 1.45; color: var(--muted); }
 
@@ -97,34 +98,34 @@
     <p class="today-state" id="todayState" data-i18n="pan.loading">Loading&hellip;</p>
     <dl class="today-grid" id="todayGrid" hidden></dl>
     <div class="today-foot">
-      <a class="home-more" href="/panchang"><span data-i18n="home.full_panchang">Full panchangam</span> &rarr;</a>
+      <a class="home-more" href="/panchang"><span data-i18n="home.full_panchang">Full panchangam</span> <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </div>
   </section>
 
   <h2 class="home-section-title" data-i18n="home.explore">More to explore</h2>
   <ul class="home-tiles">
     <li><a class="home-tile" href="/rasi-palan">
-      <span class="home-tile__ico" aria-hidden="true">&#9790;</span>
+      <span class="home-tile__ico" aria-hidden="true"><svg class="ico"><use href="#i-moon"/></svg></span>
       <span><span class="home-tile__name" data-i18n="rp.open">Rasi Palan</span>
         <span class="home-tile__text" data-i18n="home.t_palan">Today's palan for all twelve rasis.</span></span></a></li>
     <li><a class="home-tile" href="/panchang">
-      <span class="home-tile__ico" aria-hidden="true">&#128197;</span>
+      <span class="home-tile__ico" aria-hidden="true"><svg class="ico"><use href="#i-calendar"/></svg></span>
       <span><span class="home-tile__name" data-i18n="pan.open">Panchangam</span>
         <span class="home-tile__text" data-i18n="home.t_panchang">Every limb of the day, Rahu kalam and horai, for your town.</span></span></a></li>
     <li><a class="home-tile" href="/porutham">
-      <span class="home-tile__ico" aria-hidden="true">&#128142;</span>
+      <span class="home-tile__ico" aria-hidden="true"><svg class="ico"><use href="#i-rings"/></svg></span>
       <span><span class="home-tile__name" data-i18n="nav.porutham">10 Porutham</span>
         <span class="home-tile__text" data-i18n="home.t_porutham">Marriage matching from two stars, or from two full charts.</span></span></a></li>
     <li><a class="home-tile" href="/muhurtham">
-      <span class="home-tile__ico" aria-hidden="true">&#10047;</span>
+      <span class="home-tile__ico" aria-hidden="true"><svg class="ico"><use href="#i-sparkle"/></svg></span>
       <span><span class="home-tile__name" data-i18n="mu.open">Muhurtham</span>
         <span class="home-tile__text" data-i18n="home.t_muhurtham">Good days for a wedding, a house-warming or a new vehicle.</span></span></a></li>
     <li><a class="home-tile" href="/sky">
-      <span class="home-tile__ico" aria-hidden="true">&#129680;</span>
+      <span class="home-tile__ico" aria-hidden="true"><svg class="ico"><use href="#i-orbit"/></svg></span>
       <span><span class="home-tile__name" data-i18n="sky.open">Sky</span>
         <span class="home-tile__text" data-i18n="home.t_sky">The nine grahas, moving as they move now.</span></span></a></li>
     <li><a class="home-tile" href="/glossary">
-      <span class="home-tile__ico" aria-hidden="true">&#128214;</span>
+      <span class="home-tile__ico" aria-hidden="true"><svg class="ico"><use href="#i-book"/></svg></span>
       <span><span class="home-tile__name" data-i18n="gl.open">Vocabulary</span>
         <span class="home-tile__text" data-i18n="home.t_glossary">Every word on this site, explained in both languages.</span></span></a></li>
   </ul>
@@ -259,8 +260,8 @@
   var out = document.getElementById("placeAdvValue");
   function show() {
     var a = parseFloat(lat.value), b = parseFloat(lng.value);
-    out.textContent = (isFinite(a) && isFinite(b) ? a.toFixed(2) + ", " + b.toFixed(2) : "") +
-      (tz.value ? " \u00b7 " + tz.value : "");
+    out.textContent = [isFinite(a) && isFinite(b) ? a.toFixed(2) + ", " + b.toFixed(2) : "", tz.value]
+      .filter(Boolean).join(" \u00b7 ");
   }
   [lat, lng, tz].forEach(function (el) {
     el.addEventListener("input", show);

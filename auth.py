@@ -235,7 +235,17 @@ def logout():
 @login_required
 def account():
     return render_template_string(ACCOUNT_TEMPLATE, email=session.get("user_email", ""),
-                                  is_admin=bool(session.get("is_admin")))
+                                  is_admin=bool(session.get("is_admin")),
+                                  profiles=storage.list_profiles(session["user_id"]))
+
+
+@bp.route("/account/profile/<int:profile_id>/delete", methods=["POST"])
+@login_required
+def delete_profile(profile_id):
+    # Only ever the signed-in user's own: delete_profile matches on both ids.
+    # The session cookie is SameSite=Lax, so another site cannot post this.
+    storage.delete_profile(session["user_id"], profile_id)
+    return redirect(url_for("auth.account"))
 
 
 _HEAD = """<!DOCTYPE html>
@@ -248,33 +258,63 @@ _HEAD = """<!DOCTYPE html>
 {{ theme_boot | safe }}
 <script src="/i18n.js"></script>
 <style>
-  :root { --bg: #0b0d17; --surface: #151829; --border: #282d4c; --text: #f3f2fa; --muted: #9a9db8; --primary: #7c6bf2; --danger: #ff6b81; --ok: #7ee2a8; }
-  html[data-theme="light"] { --bg: #eef0f7; --surface: #ffffff; --border: #ccd1e4; --text: #1b1d2b; --muted: #5b5f78; --primary: #5341d8; --danger: #c4293f; --ok: #1e7b46; }
+  /* The site's own navy and gold (the main page's tokens), not a palette of
+     its own: signing in should feel like the same place. */
+  :root { --bg: #0c1030; --surface: #1a1830; --border: rgba(212,175,55,0.25); --text: #e9e1d2;
+          --muted: rgba(224,213,197,0.72); --gold: #d4af37; --gold-2: #f0d878; --on-gold: #1c1710;
+          --danger: #ff8a7a; --ok: #7ee2a8; --field: rgba(255,255,255,0.04);
+          --page-bg: radial-gradient(ellipse at 20% -10%, #1a1535 0%, #0c1030 60%, #12111e 100%); }
+  html[data-theme="light"] { --bg: #f7f2e7; --surface: #fffdf7; --border: rgba(138,106,18,0.3); --text: #2b2418;
+          --muted: rgba(43,36,24,0.72); --gold: #8a6a12; --gold-2: #735710; --on-gold: #241c06;
+          --danger: #9c2a10; --ok: #1e7b46; --field: rgba(32,26,12,0.04);
+          --page-bg: radial-gradient(ellipse at 20% -10%, #fffbf1 0%, #f9f3e4 60%, #f7f2e7 100%); }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
-         background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Tamil", sans-serif; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 28px;
-          width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
-  h1 { margin: 0; font-size: 1.3rem; }
-  p { margin: 0; line-height: 1.5; }
-  .muted { color: var(--muted); font-size: .9rem; }
-  label { font-size: .85rem; color: var(--muted); }
-  input { width: 100%; margin-top: 4px; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
-          background: var(--bg); color: var(--text); font-size: 1.05rem; }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; background: var(--page-bg); color: var(--text);
+         font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Tamil", sans-serif; }
+  .wrap { max-width: 460px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 40px; }
+  .au-top { margin-bottom: 26px; }
+  .au-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--gold-2);
+              font-family: 'Cinzel', serif; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; flex: 1 1 0; min-width: 0; }
+  .au-brand img { width: 30px; height: 30px; border-radius: 8px; }
+  @media (max-width: 420px) { .au-brand img { display: none; } .au-brand { font-size: .98rem; letter-spacing: .02em; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 24px 22px;
+          display: flex; flex-direction: column; gap: 14px; box-shadow: 0 0 30px rgba(0,0,0,0.25); }
+  h1 { margin: 0; font-family: 'Cinzel', serif; font-size: 1.45rem; color: var(--gold-2); }
+  h2 { margin: 6px 0 0; font-family: 'Cinzel', serif; font-size: 1.1rem; color: var(--gold-2); }
+  p { margin: 0; line-height: 1.55; }
+  .muted { color: var(--muted); font-size: .95rem; }
+  label { font-size: .92rem; font-weight: 600; color: var(--text); }
+  input { width: 100%; margin-top: 6px; padding: 12px 14px; min-height: 48px; border-radius: 12px; border: 1px solid var(--border);
+          background: var(--field); color: var(--text); font-size: 1.05rem; }
   input.code { letter-spacing: .4em; text-align: center; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
-  button, .btn { padding: 12px; border-radius: 10px; border: none; background: var(--primary); color: #fff;
-                 font-weight: 600; cursor: pointer; font-size: 1rem; text-align: center; text-decoration: none; }
-  .link { background: none; color: var(--primary); padding: 4px 0; font-weight: 500; }
-  .error { color: var(--danger); font-size: .9rem; }
-  .ok { color: var(--ok); font-size: .9rem; }
+  button, .btn { min-height: 48px; padding: 12px 16px; border-radius: 12px; border: none;
+                 background: linear-gradient(135deg, #d4af37 0%, #f0d878 100%); color: var(--on-gold);
+                 font-weight: 700; cursor: pointer; font-size: 1rem; text-align: center; text-decoration: none;
+                 display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn.ghost, button.ghost { background: transparent; color: var(--gold-2); border: 1px solid var(--border); }
+  .link { background: none; color: var(--gold-2); padding: 8px 4px; min-height: 40px; font-weight: 600; border: none; }
+  .error { color: var(--danger); font-size: .95rem; }
+  .ok { color: var(--ok); font-size: .95rem; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .lang-row { display: flex; justify-content: center; }
+  .people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .person { border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .person__name { font-weight: 700; font-size: 1.05rem; }
+  .person__meta { color: var(--muted); font-size: .9rem; }
+  .person__acts { display: flex; gap: 8px; }
+  .person__acts form { display: contents; }
+  .person__acts .btn, .person__acts button { min-height: 40px; padding: 8px 14px; font-size: .95rem; }
+  .person__acts .open { flex: 1; }
 {{ lang_switch_css | safe }}{{ theme_switch_css | safe }}
 </style>
 </head>
 <body>
-<div class="card">
-  <div class="lang-row">{{ theme_switch | safe }} {{ lang_switch | safe }}</div>
+<div class="wrap">
+<header class="au-top">
+  <a class="au-brand" href="/"><img src="/icon-192.png" alt=""><span data-i18n="app.title">{{ t('app.title') }}</span></a>
+  {{ theme_switch | safe }} {{ lang_switch | safe }}
+</header>
+<main class="card">
 """
 
 LOGIN_TEMPLATE = _HEAD + """
@@ -307,7 +347,7 @@ LOGIN_TEMPLATE = _HEAD + """
       <input type="hidden" name="email" value="{{ email }}"><input type="hidden" name="next" value="{{ next }}">
       <button class="link" type="submit" data-i18n="au.resend">{{ t('au.resend') }}</button>
     </form>
-    <a class="link btn" href="{{ url_for('auth.login', next=next) }}" data-i18n="au.other_email">{{ t('au.other_email') }}</a>
+    <a class="link" href="{{ url_for('auth.login', next=next) }}" data-i18n="au.other_email">{{ t('au.other_email') }}</a>
   </div>
   <script>
     (function () {
@@ -317,7 +357,8 @@ LOGIN_TEMPLATE = _HEAD + """
     })();
   </script>
   {% endif %}
-  <a class="link btn" href="/" data-i18n="au.home">{{ t('au.home') }}</a>
+  <a class="link" href="/" data-i18n="au.home">{{ t('au.home') }}</a>
+</main>
 </div>
 </body>
 </html>
@@ -325,19 +366,58 @@ LOGIN_TEMPLATE = _HEAD + """
 
 ACCOUNT_TEMPLATE = _HEAD.replace('data-i18n="au.page_title">Sign in', 'data-i18n="au.account">My account') + """
   <h1 data-i18n="au.account">{{ t('au.account') }}</h1>
-  <p id="who" data-email="{{ email }}">{{ t('au.signed_in_as', email=email) }}</p>
-  {% if is_admin %}<a class="btn" href="/admin" data-i18n="nav.admin">{{ t('nav.admin') }}</a>{% endif %}
-  <form method="POST" action="{{ url_for('auth.logout') }}" style="display:flex;flex-direction:column">
-    <button type="submit" data-i18n="au.sign_out">{{ t('au.sign_out') }}</button>
-  </form>
-  <a class="link btn" href="/" data-i18n="au.home">{{ t('au.home') }}</a>
+  <p class="muted" id="who" data-email="{{ email }}">{{ t('au.signed_in_as', email=email) }}</p>
+
+  <h2 data-i18n="au.profiles">{{ t('au.profiles') }}</h2>
+  {% if profiles %}
+  <ul class="people">
+    {% for p in profiles %}
+    <li class="person">
+      <div>
+        <div class="person__name">{{ p.name }}</div>
+        <div class="person__meta" data-born data-date="{{ p.date }}" data-time="{{ p.time }}" data-city="{{ p.city or '' }}">{{ p.date }} {{ p.time }} {{ p.city or '' }}</div>
+      </div>
+      <div class="person__acts">
+        <form method="POST" action="/generate">
+          {% for f, v in [('name', p.name), ('city', p.city), ('date', p.date), ('time', p.time), ('lat', p.lat), ('lng', p.lng), ('tz', p.tz), ('style', 'south')] %}
+          <input type="hidden" name="{{ f }}" value="{{ v or '' }}">
+          {% endfor %}
+          <button class="open" type="submit"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n="au.open_chart">{{ t('au.open_chart') }}</span></button>
+        </form>
+        <form method="POST" action="{{ url_for('auth.delete_profile', profile_id=p.id) }}" data-confirm>
+          <button class="ghost" type="submit" data-i18n="au.delete">{{ t('au.delete') }}</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted" data-i18n="au.no_profiles">{{ t('au.no_profiles') }}</p>
+  {% endif %}
+
+  <div class="row" style="margin-top:8px">
+    {% if is_admin %}<a class="btn ghost" href="/admin" data-i18n="nav.admin">{{ t('nav.admin') }}</a>{% endif %}
+    <form method="POST" action="{{ url_for('auth.logout') }}">
+      <button class="ghost" type="submit" data-i18n="au.sign_out">{{ t('au.sign_out') }}</button>
+    </form>
+  </div>
+  <a class="link" href="/" data-i18n="au.home">{{ t('au.home') }}</a>
   <script>
     (function () {
       var el = document.getElementById("who");
-      function fill() { el.textContent = I18N.t("au.signed_in_as", { email: el.getAttribute("data-email") }); }
+      function fill() {
+        el.textContent = I18N.t("au.signed_in_as", { email: el.getAttribute("data-email") });
+        document.querySelectorAll("[data-born]").forEach(function (m) {
+          m.textContent = I18N.t("au.born", { date: m.dataset.date, time: m.dataset.time, city: m.dataset.city });
+        });
+      }
       fill(); I18N.onChange(fill);
+      document.querySelectorAll("form[data-confirm]").forEach(function (f) {
+        f.addEventListener("submit", function (e) { if (!window.confirm(I18N.t("au.delete_confirm"))) e.preventDefault(); });
+      });
     })();
   </script>
+</main>
 </div>
 </body>
 </html>

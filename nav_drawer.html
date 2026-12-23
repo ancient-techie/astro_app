@@ -21,25 +21,31 @@
   body.nvd-has-floating { padding-top: 56px; }
 
   /* Each page's own "Back to Generator" link: the menu's Birth chart replaces it. */
-  header[class$="-top"] > a[href="/"],
+  header[class$="-top"] > a[href="/"]:not(.au-brand),
   .app-bar > a.back-btn[href="/"] { display: none !important; }
 
   .nvd-scrim {
     position: fixed; inset: 0; z-index: 990; background: rgba(4,8,20,0.55);
     opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s;
   }
+  /* Closed, the panel is hidden outright (visibility, after the slide), so
+     its links are out of the tab order and the screen reader's view, and
+     its shadow cannot show along the screen's left edge. */
   .nvd-panel {
     position: fixed; z-index: 1000; top: 0; bottom: 0; left: 0;
     width: min(300px, 84vw); overflow-y: auto;
     padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(20px + env(safe-area-inset-bottom, 0px));
     background: #0e1530; color: #e9e4d4;
     border-right: 1px solid rgba(212,175,55,0.25);
-    box-shadow: 8px 0 30px rgba(0,0,0,0.4);
-    transform: translateX(-102%); transition: transform .22s ease;
+    box-shadow: none; visibility: hidden;
+    transform: translateX(-102%); transition: transform .22s ease, visibility 0s linear .22s;
     font-family: var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
   }
   html.nvd-open .nvd-scrim { opacity: 1; visibility: visible; }
-  html.nvd-open .nvd-panel { transform: none; }
+  html.nvd-open .nvd-panel {
+    transform: none; visibility: visible; box-shadow: 8px 0 30px rgba(0,0,0,0.4);
+    transition: transform .22s ease, visibility 0s;
+  }
   html.nvd-open, html.nvd-open body { overflow: hidden; }
 
   .nvd-head { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; }
@@ -68,7 +74,9 @@
   .nvd-link[aria-current="page"] {
     background: rgba(212,175,55,0.14); color: #f3d77a; font-weight: 600;
   }
-  .nvd-ico { width: 22px; text-align: center; font-size: 1.05rem; }
+  .nvd-ico { width: 22px; height: 22px; flex: none; color: #d4af37;
+    fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  html[data-theme="light"] .nvd-ico { color: #8a6410; }
   .nvd-who {
     margin: 0 10px 6px; font-size: 0.8rem; color: #8f8a7c;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -95,7 +103,7 @@
 </button>
 
 <div class="nvd-scrim" id="nvdScrim"></div>
-<nav class="nvd-panel" id="nvdPanel" aria-hidden="true" data-i18n-attr="aria-label:nav.menu" aria-label="Menu">
+<nav class="nvd-panel" id="nvdPanel" data-i18n-attr="aria-label:nav.menu" aria-label="Menu">
   <div class="nvd-head">
     <img src="/icon-192.png" alt="">
     <p class="nvd-title" data-i18n="app.title">Vedic Birth Chart</p>
@@ -103,18 +111,18 @@
   </div>
 
   {% set items = [
-      ("/", "&#10022;", "nav.chart", "Birth chart"),
-      ("/porutham", "&#128142;", "nav.porutham", "10 Porutham"),
-      ("/rasi-palan", "&#9790;", "rp.open", "Rasi Palan"),
-      ("/panchang", "&#128197;", "pan.open", "Panchangam"),
-      ("/muhurtham", "&#10047;", "mu.open", "Muhurtham"),
-      ("/sky", "&#129680;", "sky.open", "Sky"),
-      ("/glossary", "&#128214;", "gl.open", "Vocabulary"),
+      ("/", "chart", "nav.chart", "Birth chart"),
+      ("/porutham", "rings", "nav.porutham", "10 Porutham"),
+      ("/rasi-palan", "moon", "rp.open", "Rasi Palan"),
+      ("/panchang", "calendar", "pan.open", "Panchangam"),
+      ("/muhurtham", "sparkle", "mu.open", "Muhurtham"),
+      ("/sky", "orbit", "sky.open", "Sky"),
+      ("/glossary", "book", "gl.open", "Vocabulary"),
   ] %}
   <ul class="nvd-group">
     {% for href, ico, key, label in items %}
     <li><a class="nvd-link" href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>
-      <span class="nvd-ico" aria-hidden="true">{{ ico | safe }}</span><span data-i18n="{{ key }}">{{ label }}</span></a></li>
+      <svg class="nvd-ico" aria-hidden="true"><use href="#i-{{ ico }}"/></svg><span data-i18n="{{ key }}">{{ label }}</span></a></li>
     {% endfor %}
   </ul>
 
@@ -125,16 +133,16 @@
   <ul class="nvd-group">
     {% if signed_in %}
     <li><a class="nvd-link" href="/account"{% if path == "/account" %} aria-current="page"{% endif %}>
-      <span class="nvd-ico" aria-hidden="true">&#128100;</span><span data-i18n="au.account">My account</span></a></li>
+      <svg class="nvd-ico" aria-hidden="true"><use href="#i-user"/></svg><span data-i18n="au.account">My account</span></a></li>
     {% if is_admin %}
     <li><a class="nvd-link" href="/admin"{% if path == "/admin" %} aria-current="page"{% endif %}>
-      <span class="nvd-ico" aria-hidden="true">&#9881;</span><span data-i18n="nav.admin">Admin</span></a></li>
+      <svg class="nvd-ico" aria-hidden="true"><use href="#i-gear"/></svg><span data-i18n="nav.admin">Admin</span></a></li>
     {% endif %}
     <li><a class="nvd-link" href="/logout">
-      <span class="nvd-ico" aria-hidden="true">&#8617;</span><span data-i18n="au.sign_out">Sign out</span></a></li>
+      <svg class="nvd-ico" aria-hidden="true"><use href="#i-logout"/></svg><span data-i18n="au.sign_out">Sign out</span></a></li>
     {% else %}
     <li><a class="nvd-link" href="/login"{% if path == "/login" %} aria-current="page"{% endif %}>
-      <span class="nvd-ico" aria-hidden="true">&#128100;</span><span data-i18n="nav.sign_in">Sign in</span></a></li>
+      <svg class="nvd-ico" aria-hidden="true"><use href="#i-user"/></svg><span data-i18n="nav.sign_in">Sign in</span></a></li>
     {% endif %}
   </ul>
 </nav>
@@ -155,7 +163,6 @@
   function setOpen(open) {
     root.classList.toggle("nvd-open", open);
     btn.setAttribute("aria-expanded", String(open));
-    panel.setAttribute("aria-hidden", String(!open));
     if (open) closeBtn.focus(); else btn.focus();
   }
   btn.addEventListener("click", function () { setOpen(true); });

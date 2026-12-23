@@ -1,0 +1,374 @@
+<!-- Site-wide fixes that every page needs, added to each HTML response by
+     _add_side_menu in app.py (before </body>, next to the side menu), so the
+     standalone pages get them too without each carrying a copy. Coming last
+     in the document, its rules win over a page's own at equal specificity.
+
+     Not Jinja: served as-is. The part after the PLAYGROUND marker is added
+     only on /play-with-chart, whose own file must stay byte-identical. -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-chart" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 9.2h17M3.5 14.8h17M9.2 3.5v17M14.8 3.5v17"/><rect x="9.2" y="9.2" width="5.6" height="5.6" fill="currentColor" stroke="none" opacity=".35"/></symbol>
+    <symbol id="i-rings" viewBox="0 0 24 24"><circle cx="9" cy="13" r="5.5"/><circle cx="15" cy="13" r="5.5"/><path d="M10.5 4.5 12 3l1.5 1.5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M18.5 16.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)"/><circle cx="19.6" cy="8.4" r="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8.5 7.5h7"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c1.4-3.6 4.4-5.5 8-5.5s6.6 1.9 8 5.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11.5M7 10.5l5 5 5-5"/><path d="M4.5 19.5h15"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12.5" r="8.5"/><path d="M12 8v4.8l3 1.8M9.5 2.5h5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M6 3.5h9.5l3 3V20a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5z"/><path d="M8.5 3.5v5h6v-5M8.5 20.5v-6h7v6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-swipe" viewBox="0 0 24 24"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></symbol>
+  </defs>
+</svg>
+
+<style>
+  /* ── icons ─────────────────────────────────────────────────────────── */
+  .ico {
+    width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em;
+    fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* ── focus: a clear gold ring for keyboard users, none for taps ────── */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2.5px solid #f0d878 !important; outline-offset: 2px !important;
+  }
+  html[data-theme="light"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline-color: #7a5c0f !important;
+  }
+
+  /* ── the language switch: the most used control, at least 40px tall ── */
+  .lang-switch { align-items: center; padding: 3px !important; }
+  .lang-switch button {
+    min-height: 34px !important; padding: 0 14px !important; font-size: 13px !important;
+    font-family: var(--font-ui, 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif) !important;
+    letter-spacing: 0 !important;
+  }
+
+  /* ── contrast: hints and dim text to 4.5:1 or better in both themes ── */
+  :root {
+    --muted-2: rgba(224,213,197,0.62);
+    --pan-dim: rgba(228,218,201,0.74); --rp-dim: rgba(228,218,201,0.74); --mu-dim: rgba(228,218,201,0.74);
+    --gl-dim: rgba(228,218,201,0.74); --sky-dim: rgba(228,218,201,0.74); --vc-dim: rgba(228,218,201,0.74);
+  }
+  html[data-theme="light"] {
+    --muted-2: rgba(43,36,24,0.7);
+    --pan-dim: rgba(43,36,21,0.76); --rp-dim: rgba(43,36,21,0.76); --mu-dim: rgba(43,36,21,0.76);
+    --gl-dim: rgba(43,36,21,0.76); --sky-dim: rgba(43,36,21,0.76); --vc-dim: rgba(43,36,21,0.76);
+    --pan-gold: #735710; --rp-gold: #735710; --mu-gold: #735710;
+    --gl-gold: #735710; --sky-gold: #735710; --vc-gold: #735710;
+  }
+
+  /* ── charts in the light theme: cream cells, gold rules, deeper hues ─
+     The drawings read --chart-* (app.py _style_chart_svg) and fall back to
+     the navy set, so the dark theme needs nothing here. */
+  html[data-theme="light"] {
+    --chart-cell: #fbf6ea; --chart-centre: #f3ead6; --chart-rule: #b89a52; --chart-frame: #8a6a12;
+    --chart-asc: #7a5c0f; --chart-num: #5f6385; --chart-ink: #2b2418;
+    --chart-g-sun: #9a4800; --chart-g-moon: #3d4470; --chart-g-mars: #b3261e; --chart-g-mercury: #17733d;
+    --chart-g-jupiter: #7d5a00; --chart-g-venus: #a32a68; --chart-g-saturn: #2c4a9e;
+    --chart-g-rahu: #5b3fa8; --chart-g-ketu: #86431a;
+  }
+
+  /* ── text sizes: hints, help and table heads no smaller than 12px ─── */
+  .hint, .geo-status, .save-status, .p-about, .app-bar__subtitle { font-size: 12.5px !important; }
+  .results th, .layout th, .wrap th, .sky-main th { font-size: 12px !important; }
+
+  /* ── tap targets: nothing a finger has to hit below 32px ───────────── */
+  .gl-help {
+    position: relative; min-width: 24px; min-height: 24px; font-size: 13px !important;
+    display: inline-flex !important; align-items: center; justify-content: center;
+  }
+  .gl-help::after { content: ""; position: absolute; inset: -8px; }
+  .now-btn { min-height: 32px !important; padding: 0 12px !important; font-size: 12.5px !important; }
+  .pan-btn, .mu-btn, .rp-btn, .vc-btn, .sky-btn, .sky-mode { min-height: 40px !important; }
+  .gl-chip { min-height: 36px !important; }
+  .rp-tag { min-height: 30px; display: inline-flex !important; align-items: center; }
+  .wrap input:not([type=checkbox]):not([type=radio]), .wrap select,
+  .sky-dock input:not([type=checkbox]):not([type=radio]), .sky-dock select { min-height: 40px; }
+  input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+  label:has(> input[type=checkbox]) { min-height: 40px; display: inline-flex; align-items: center; gap: 8px; }
+  .form-toggle { min-height: 40px !important; }
+  .form-toggle-text { font-size: 13px !important; }
+
+  /* ── form labels: plain sentence case in the reading font ──────────
+     Spaced-out serif capitals at 11.5px were hard to read, in Tamil most. */
+  .field-label, .person__title + .field-label, legend.field-label {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Tamil", sans-serif !important;
+    font-size: 14px !important; font-weight: 600 !important; letter-spacing: 0 !important;
+    text-transform: none !important; color: var(--text, #e0d5c5) !important;
+  }
+  .field-label-row { align-items: center !important; }
+  .geo-status { margin: 6px 0 14px !important; }
+
+  /* ── one header on every standalone page: ☰, title, theme, language ─ */
+  header[class$="-top"] {
+    display: flex !important; flex-wrap: wrap; align-items: center; gap: 10px !important;
+  }
+  header[class$="-top"] > h1 { flex: 1 1 0; min-width: 0; margin: 0 !important; }
+  header[class$="-top"] > .sub, header[class$="-top"] > p { order: 10; flex: 1 1 100%; margin: 0 !important; }
+  header[class$="-top"] > .lang-switch, header[class$="-top"] > .theme-switch { order: 5; }
+  /* The menu has Vocabulary and Birth chart; the pages' own pills repeated them. */
+  header[class$="-top"] > a[href^="/glossary"],
+  .app-bar > a.back-btn[href^="/glossary"] { display: none !important; }
+
+  /* The theme switch this file adds where a page has none. */
+  .theme-switch.uc-theme {
+    flex: none; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+    border: 1.5px solid rgba(212,175,55,0.45); border-radius: 999px; background: rgba(212,175,55,0.06);
+    color: #e8c95a; cursor: pointer;
+  }
+  .theme-switch.uc-theme .th-ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; display: none; }
+  html:not([data-theme-pref]) .uc-theme .th-dark,
+  html[data-theme-pref="dark"] .uc-theme .th-dark,
+  html[data-theme-pref="light"] .uc-theme .th-light,
+  html[data-theme-pref="auto"] .uc-theme .th-auto { display: block; }
+  html[data-theme="light"] .theme-switch.uc-theme { color: #735710; border-color: rgba(138,106,18,0.45); background: rgba(201,154,46,0.1); }
+  /* Every theme switch, the pages' own included, at a finger's size - and
+     clear of a page's own button padding (the sign-in page has 48px ones). */
+  .theme-switch { width: 40px !important; height: 40px !important; min-height: 0 !important; padding: 0 !important; }
+
+  /* Buttons in the reading font, as labels are: the spaced-out serif stays
+     for page and section titles only. */
+  .meta-pill, .form-toggle, .confirm-btn, .now-btn, .save-btn, .submit-btn,
+  .segmented label, .install-btn, .dc-open-btn, .playground-btn, .pdf-btn {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Tamil", sans-serif !important;
+    letter-spacing: 0 !important; text-transform: none !important;
+  }
+  .submit-btn { font-size: 16.5px !important; font-weight: 700 !important; }
+  .segmented label { font-size: 14px !important; }
+
+  /* ── the main app bar on a phone: the title gets the room ──────────── */
+  .app-bar__title { overflow: hidden; }
+  @media (max-width: 520px) {
+    .app-bar { gap: 8px !important; padding-left: 12px !important; padding-right: 12px !important; }
+    .app-bar__icon { display: none !important; }
+    .app-bar__subtitle { display: none !important; }
+    .app-bar__titles { flex: 1 1 0; min-width: 0; }
+    .app-bar__title {
+      white-space: normal !important; text-overflow: clip !important; line-height: 1.2 !important;
+      display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      font-size: 15px !important;
+    }
+  }
+
+  /* ── wide tables: say there is more, and let a keyboard scroll them ─── */
+  .uc-scroll {
+    background:
+      linear-gradient(to right, var(--uc-scroll-bg, #1a1830) 30%, rgba(26,24,48,0)) left / 36px 100% no-repeat local,
+      linear-gradient(to left, var(--uc-scroll-bg, #1a1830) 30%, rgba(26,24,48,0)) right / 36px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(212,175,55,0.35), rgba(212,175,55,0)) left / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(212,175,55,0.35), rgba(212,175,55,0)) right / 12px 100% no-repeat scroll;
+  }
+  html[data-theme="light"] .uc-scroll { --uc-scroll-bg: #fffdf7; }
+  .uc-swipe {
+    display: flex; align-items: center; gap: 6px; margin: 6px 2px 0;
+    font-size: 12.5px; color: rgba(224,213,197,0.78);
+  }
+  html[data-theme="light"] .uc-swipe { color: rgba(43,36,24,0.74); }
+  .uc-swipe[hidden] { display: none; }
+
+  /* ── hidden-but-read text, for headings a screen reader needs ──────── */
+  .uc-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ── status pills: one small palette, by meaning ─────────────────
+     good = green, caution = amber, warning = coral. Sani's stages are a
+     caution (they were the one purple on the site); chandrashtamam is a
+     warning and keeps its coral. */
+  :root { --rp-sani: #f2c46d; --rp-sani-bg: rgba(232,170,60,0.15); }
+  html[data-theme="light"] { --rp-sani: #7a4a00; --rp-sani-bg: rgba(200,130,20,0.13); }
+
+  /* ── gold-filled buttons in the light theme: the gold is darker there
+     now (for gold text), so their ink turns light. ───────────────────── */
+  html[data-theme="light"] .pan-btn.on, html[data-theme="light"] .mu-btn.primary,
+  html[data-theme="light"] .cell.best, html[data-theme="light"] .top .rank,
+  html[data-theme="light"] .gl-toast { color: #fffdf7 !important; }
+
+  /* ── small badges on the Sky page, light theme ───────────────────── */
+  html[data-theme="light"] .badge.vakri { color: #8a2a12 !important; }
+  html[data-theme="light"] .badge.asta { color: #6b4200 !important; }
+
+  /* ── a few more things a finger has to hit ───────────────────────── */
+  .gl-links a { min-height: 32px; display: inline-flex !important; align-items: center; }
+  .sky-mini, .sky-chip-btn { min-height: 32px !important; height: auto !important; }
+
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+</style>
+
+<script>
+(function () {
+  var doc = document, root = doc.documentElement;
+  function t(k, fallback) {
+    try { var v = window.I18N && I18N.t(k); return v && v !== k ? v : fallback; } catch (e) { return fallback; }
+  }
+
+  // ── a theme switch on pages that have none ──────────────────────────
+  // The main and porutham pages carry their own (and the delegated handler
+  // in THEME_BOOT_SCRIPT); the standalone pages only read the saved choice.
+  if (!doc.querySelector("[data-theme-btn]")) {
+    var header = doc.querySelector("header[class$='-top']") || doc.querySelector(".card .lang-switch") && doc.querySelector(".card");
+    var KEY = "vedic-theme", ORDER = ["dark", "light", "auto"], pref = "dark";
+    try { var saved = localStorage.getItem(KEY); if (ORDER.indexOf(saved) >= 0) pref = saved; } catch (e) {}
+    var stamp = function () {
+      var theme = pref;
+      if (pref === "auto") {
+        try { theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; } catch (e) { theme = "dark"; }
+      }
+      root.setAttribute("data-theme-pref", pref);
+      root.setAttribute("data-theme", theme);
+    };
+    stamp();
+    if (header) {
+      var btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "theme-switch uc-theme";
+      btn.setAttribute("data-i18n-attr", "aria-label:theme.toggle;title:theme.toggle");
+      btn.setAttribute("aria-label", t("theme.toggle", "Theme"));
+      btn.innerHTML =
+        '<svg class="th-ico th-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.3A8.6 8.6 0 0 1 9.7 3.5 8.5 8.5 0 1 0 20.5 14.3z"/></svg>' +
+        '<svg class="th-ico th-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4V5M12 19v2.6M4.2 12H1.6M22.4 12h-2.6M6.5 6.5 4.6 4.6M19.4 19.4l-1.9-1.9M17.5 6.5l1.9-1.9M4.6 19.4l1.9-1.9"/></svg>' +
+        '<svg class="th-ico th-auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 3.4a8.6 8.6 0 0 1 0 17.2z" fill="currentColor" stroke="none"/></svg>';
+      btn.addEventListener("click", function () {
+        pref = ORDER[(ORDER.indexOf(pref) + 1) % ORDER.length];
+        try { localStorage.setItem(KEY, pref); } catch (e) {}
+        stamp();
+      });
+      var sw = header.querySelector(".lang-switch");
+      if (sw) sw.parentNode.insertBefore(btn, sw); else header.appendChild(btn);
+    }
+  }
+
+  // ── landmarks: one main area, and the bar as the banner ─────────────
+  if (!doc.querySelector("main, [role=main]")) {
+    var main = doc.querySelector(".layout, .wrap, .vc-wrap, .sky-main, body > .card, #panels");
+    if (main) main.setAttribute("role", "main");
+  }
+  var bar = doc.querySelector(".app-bar, .top-bar");
+  if (bar && !bar.getAttribute("role")) bar.setAttribute("role", "banner");
+  // A page whose only title sits in the app bar still needs a level-one heading.
+  if (!doc.querySelector("h1")) {
+    var title = doc.querySelector(".app-bar__title");
+    if (title) title.setAttribute("role", "heading"), title.setAttribute("aria-level", "1");
+  }
+
+  // ── form fields with no name a screen reader can say ────────────────
+  function nameFields(scope) {
+    (scope && scope.querySelectorAll ? scope : doc).querySelectorAll("input:not([type=hidden]), select, textarea").forEach(function (el) {
+      if (el.getAttribute("aria-label") || el.getAttribute("aria-labelledby")) return;
+      if (el.id && doc.querySelector('label[for="' + el.id + '"]')) return;
+      if (el.closest("label")) return;
+      var name = el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("name");
+      if (name) el.setAttribute("aria-label", name);
+    });
+  }
+
+  // ── wide tables and lists that scroll sideways ──────────────────────
+  var SWIPE = '<svg class="ico" aria-hidden="true"><use href="#i-swipe"/></svg><span data-i18n="ui.swipe"></span>';
+  function markScrollers(scope) {
+    (scope && scope.querySelectorAll ? scope : doc).querySelectorAll(".table-wrap, .m-upcoming-wrap, .scroll, [class*='table-scroll'], [class*='-scroll']").forEach(function (el) {
+      if (el.dataset.ucScroll) return;
+      var ox = getComputedStyle(el).overflowX;
+      if (ox !== "auto" && ox !== "scroll") return;
+      el.dataset.ucScroll = "1";
+      el.classList.add("uc-scroll");
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("role", "region");
+      var head = el.closest("section, .card, .panel, div") && (el.previousElementSibling || {}).textContent;
+      el.setAttribute("aria-label", (head || "").trim().slice(0, 60) || t("ui.scroll_region", "Table"));
+      var hint = doc.createElement("div");
+      hint.className = "uc-swipe";
+      hint.innerHTML = SWIPE;
+      hint.querySelector("span").textContent = t("ui.swipe", "Swipe sideways to see more");
+      el.parentNode.insertBefore(hint, el.nextSibling);
+      var check = function () { hint.hidden = el.scrollWidth <= el.clientWidth + 2 || el.scrollLeft > 8; };
+      el.addEventListener("scroll", check, { passive: true });
+      // Measured again whenever its size changes - which includes its tab
+      // being shown, as a hidden pane measures zero.
+      if (window.ResizeObserver) new ResizeObserver(check).observe(el);
+      else addEventListener("resize", check);
+      check();
+    });
+  }
+
+  // ── a floor of 12px for text, wherever a page set it smaller ────────
+  // The pages' own CSS set dense tables, chips and notes at 9-11.5px.
+  // Chart drawings, superscripts and the Play with Chart engine are left
+  // as they are: those sizes are part of a drawing, not of reading text.
+  var FLOOR = 12;
+  function floorOne(el) {
+      if (el.closest("svg, sup, sub, .chart-svg, #nvdPanel")) return;
+      var has = false;
+      for (var n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3 && n.textContent.trim()) { has = true; break; }
+      }
+      // An empty leaf counts too: pages build a cell first and write its
+      // text later, which would otherwise slip past this.
+      if (!has && el.firstElementChild) return;
+      var size = parseFloat(getComputedStyle(el).fontSize);
+      if (size && size < FLOOR) el.style.fontSize = FLOOR + "px";
+  }
+  function floorText(scope) {
+    if (location.pathname === "/play-with-chart") return;
+    var top = scope || doc.body;
+    if (top.nodeType !== 1) return;
+    floorOne(top);
+    top.querySelectorAll("*").forEach(floorOne);
+  }
+
+  // Each step on its own: one page's odd markup must not stop the others.
+  function guard(fn, scope) { try { fn(scope); } catch (e) { console.error("ui_common", fn.name, e); } }
+  function pass(scope) { guard(nameFields, scope); guard(markScrollers, scope); guard(floorText, scope); }
+  function start() {
+    pass();
+    if (window.I18N && I18N.onChange) I18N.onChange(function () {
+      doc.querySelectorAll(".uc-swipe span").forEach(function (s) { s.textContent = t("ui.swipe", s.textContent); });
+      floorText();
+    });
+    // Panels the pages draw later (the Strength tab, the gochar popup, the
+    // sky table) get the same treatment, a beat after they land.
+    // Only elements that were added are looked at: the sky page rewrites
+    // its table's text many times a second, and none of that needs a pass.
+    var pending = [], queued = null;
+    new MutationObserver(function (records) {
+      records.forEach(function (r) {
+        r.addedNodes.forEach(function (n) { if (n.nodeType === 1 && n.childElementCount + (n.textContent ? 1 : 0)) pending.push(n); });
+      });
+      if (!pending.length || queued) return;
+      queued = setTimeout(function () {
+        var batch = pending; pending = []; queued = null;
+        batch.forEach(function (n) { if (n.isConnected) { nameFields(n.parentNode || n); floorText(n); } });
+        markScrollers();
+      }, 250);
+    }).observe(doc.body, { childList: true, subtree: true });
+  }
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else start();
+})();
+</script>
+<!-- PLAYGROUND -->
+<script>
+(function () {
+  // Its two "all grahas" checkboxes have no label of their own.
+  function name() {
+    var t = function (k, f) { try { var v = I18N.t(k); return v && v !== k ? v : f; } catch (e) { return f; } };
+    document.querySelectorAll(".cb-master-arrow").forEach(function (el) { el.setAttribute("aria-label", t("ui.all_arrows", "Aspect arrows for every graha")); });
+    document.querySelectorAll(".cb-master-color").forEach(function (el) { el.setAttribute("aria-label", t("ui.all_colors", "Sign colours for every graha")); });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", name); else name();
+  if (window.I18N && I18N.onChange) I18N.onChange(name);
+})();
+</script>
+<style>
+  /* Play with Chart's own graha chips: dark ink where white or pale ink
+     sat on a bright fill (Sevvai 3.8:1, Budhan 1.9:1). */
+  div[title="Mars"] { color: #1a0700 !important; }
+  div[title="Mercury"] { color: #04210b !important; }
+</style>
