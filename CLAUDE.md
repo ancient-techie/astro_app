@@ -741,9 +741,11 @@ to the Combined view, switch language, and drag a planet on a chart.
 - **Saved people belong to accounts.** `/save` needs a signed-in user and
   writes a `Profile` (`db.save_profile`); My account lists, opens and deletes
   them. The old `BirthRecord`s stay in the admin panel.
-- **The results page has five tabs** (`data-pane` chart · dasha · gochar ·
-  marriage · strength). They split one page, so the dasha row-tap still feeds
-  boxes in other tabs; anything measured with JS must cope with a hidden pane.
+- **The results page has four tabs** (`data-pane` chart · gochar · marriage ·
+  strength). The dasha table and Houses Involved sit in the chart tab, right
+  after the planet / star table. The tabs split one page, so the dasha row-tap
+  still feeds boxes in other tabs; anything measured with JS must cope with a
+  hidden pane.
 - Comments here explain **why**, not what. Match that.
 
 ---

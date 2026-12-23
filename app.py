@@ -3440,8 +3440,6 @@ PAGE_TEMPLATE = """
         <button type="button" class="result-tab active-tab" role="tab" aria-selected="true"
                 data-pane-tab="chart" data-i18n="st.tab_chart">Chart</button>
         <button type="button" class="result-tab" role="tab" aria-selected="false"
-                data-pane-tab="dasha" data-i18n="res.tab_dasha">Dasha</button>
-        <button type="button" class="result-tab" role="tab" aria-selected="false"
                 data-pane-tab="gochar" data-i18n="res.tab_gochar">Gochar</button>
         <button type="button" class="result-tab" role="tab" aria-selected="false"
                 data-pane-tab="marriage" data-i18n="res.tab_marriage">Marriage</button>
@@ -3490,6 +3488,54 @@ PAGE_TEMPLATE = """
           </tbody>
         </table>
       </div>
+
+      <div class="section-title"><span data-i18n="section.dasha">Vimshottari Mahadasha</span><a class="gl-help" href="/glossary#vimshottari" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a>
+        <button type="button" id="dashaClockBtn" class="dc-open-btn">
+          <svg class="ico dc-btn-glyph" aria-hidden="true"><use href="#i-clock"/></svg><span data-i18n="dc.open">Dasha Clock</span>
+        </button>
+      </div>
+      <small class="hint" data-i18n="dasha.hint">Tap any row to expand its sub-periods (Antardasha &rarr; Pratyantardasha &rarr; Sookshma Dasha). Tap again to collapse.</small>
+      <div class="table-wrap">
+        <table id="dashaTable">
+          <thead>
+            <tr>
+              <th data-i18n="th.lord">Lord</th>
+              <th data-i18n="th.start">Start</th>
+              <th data-i18n="th.end">End</th>
+              <th data-i18n="th.years">Yrs</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in dasha_table %}
+            <tr class="dasha-row level-0 {{ 'dasha-current' if row.is_current else '' }}"
+                data-level="0" data-lord="{{ row.lord }}" data-start="{{ row.start }}" data-end="{{ row.end }}" data-years="{{ row.years_exact }}">
+              <td><span class="toggle-arrow">&#9656;</span><span data-i18n-term="planet:{{ row.lord }}">{{ row.lord }}</span></td>
+              <td>{{ row.start }}</td>
+              <td>{{ row.end }}</td>
+              <td>{{ row.years }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <small class="hint" data-i18n="dasha.footnote">
+        Computed with the standard Vimshottari algorithm (120-year cycle, 9 planetary
+        lords) based on the Moon's Nakshatra at birth.
+      </small>
+
+      <div class="section-title"><span data-i18n="section.houses">Houses Involved</span><a class="gl-help" href="/glossary#bhava" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
+      <small class="hint" data-i18n="houses.hint">
+        Tap a Mahadasha row to see the houses its lord activates (placement,
+        aspects, and lordship - or for Rahu/Ketu, the houses ruled by every
+        planet connected to it), along with that period's date range. Tap
+        an Antardasha row to see both the Mahadasha and Antardasha lords
+        together, or a Pratyantardasha row to add its lord as well - each
+        with its own sub-period dates.
+      </small>
+      <div id="housesInvolvedBox" class="houses-box">
+        <div class="placeholder-small" data-i18n="houses.placeholder">Tap a Mahadasha, Antardasha or Pratyantardasha row above.</div>
+      </div>
+      <script id="dashaHouseData" type="application/json">{{ dasha_house_json | safe }}</script>
 
       <div class="section-title"><span data-i18n="section.conj_degree">Conjunctions &ndash; By Degree (Orb)</span><a class="gl-help" href="/glossary#orb" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
       <small class="hint" data-i18n="conj_degree.hint">
@@ -3546,57 +3592,6 @@ PAGE_TEMPLATE = """
       <div class="houses-box"><div class="placeholder-small" data-i18n="conj_sign.none">No two bodies share a sign in this chart.</div></div>
       {% endif %}
       </div><!-- /tab-pane chart -->
-
-      <div class="tab-pane" data-pane="dasha">
-      <div class="section-title"><span data-i18n="section.dasha">Vimshottari Mahadasha</span><a class="gl-help" href="/glossary#vimshottari" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a>
-        <button type="button" id="dashaClockBtn" class="dc-open-btn">
-          <svg class="ico dc-btn-glyph" aria-hidden="true"><use href="#i-clock"/></svg><span data-i18n="dc.open">Dasha Clock</span>
-        </button>
-      </div>
-      <small class="hint" data-i18n="dasha.hint">Tap any row to expand its sub-periods (Antardasha &rarr; Pratyantardasha &rarr; Sookshma Dasha). Tap again to collapse.</small>
-      <div class="table-wrap">
-        <table id="dashaTable">
-          <thead>
-            <tr>
-              <th data-i18n="th.lord">Lord</th>
-              <th data-i18n="th.start">Start</th>
-              <th data-i18n="th.end">End</th>
-              <th data-i18n="th.years">Yrs</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in dasha_table %}
-            <tr class="dasha-row level-0 {{ 'dasha-current' if row.is_current else '' }}"
-                data-level="0" data-lord="{{ row.lord }}" data-start="{{ row.start }}" data-end="{{ row.end }}" data-years="{{ row.years_exact }}">
-              <td><span class="toggle-arrow">&#9656;</span><span data-i18n-term="planet:{{ row.lord }}">{{ row.lord }}</span></td>
-              <td>{{ row.start }}</td>
-              <td>{{ row.end }}</td>
-              <td>{{ row.years }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <small class="hint" data-i18n="dasha.footnote">
-        Computed with the standard Vimshottari algorithm (120-year cycle, 9 planetary
-        lords) based on the Moon's Nakshatra at birth.
-      </small>
-
-      <div class="section-title"><span data-i18n="section.houses">Houses Involved</span><a class="gl-help" href="/glossary#bhava" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
-      <small class="hint" data-i18n="houses.hint">
-        Tap a Mahadasha row to see the houses its lord activates (placement,
-        aspects, and lordship - or for Rahu/Ketu, the houses ruled by every
-        planet connected to it), along with that period's date range. Tap
-        an Antardasha row to see both the Mahadasha and Antardasha lords
-        together, or a Pratyantardasha row to add its lord as well - each
-        with its own sub-period dates.
-      </small>
-      <div id="housesInvolvedBox" class="houses-box">
-        <div class="placeholder-small" data-i18n="houses.placeholder">Tap a Mahadasha, Antardasha or Pratyantardasha row above.</div>
-      </div>
-      <script id="dashaHouseData" type="application/json">{{ dasha_house_json | safe }}</script>
-
-      </div><!-- /tab-pane dasha -->
 
       <div class="tab-pane" data-pane="gochar">
       <div class="section-title"><span data-i18n="section.gochar">Gochar (Transit) for this Period</span><a class="gl-help" href="/glossary#gochar" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
