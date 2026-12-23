@@ -1,0 +1,179 @@
+<!-- The side menu. after_request in app.py renders this (Jinja: signed_in,
+     is_admin, path) and slips it in before </body> of every HTML page, so
+     the standalone pages get the same menu without each carrying a copy.
+     The ☰ button is moved into the page's own header by the script below;
+     a page with no header gets it floating top-left. -->
+<style>
+  .nvd-btn {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; padding: 0; margin: 0;
+    border: 1px solid rgba(212,175,55,0.35); border-radius: 10px;
+    background: rgba(212,175,55,0.08); color: #e8c95a; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .nvd-btn:hover { background: rgba(212,175,55,0.18); }
+  .nvd-btn svg { width: 22px; height: 22px; }
+  .nvd-btn.nvd-floating {
+    position: fixed; z-index: 900;
+    top: calc(10px + env(safe-area-inset-top, 0px)); left: 10px;
+    background: rgba(12,18,40,0.92);
+  }
+  body.nvd-has-floating { padding-top: 56px; }
+
+  /* Each page's own "Back to Generator" link: the menu's Birth chart replaces it. */
+  header[class$="-top"] > a[href="/"],
+  .app-bar > a.back-btn[href="/"] { display: none !important; }
+
+  .nvd-scrim {
+    position: fixed; inset: 0; z-index: 990; background: rgba(4,8,20,0.55);
+    opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s;
+  }
+  .nvd-panel {
+    position: fixed; z-index: 1000; top: 0; bottom: 0; left: 0;
+    width: min(300px, 84vw); overflow-y: auto;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(20px + env(safe-area-inset-bottom, 0px));
+    background: #0e1530; color: #e9e4d4;
+    border-right: 1px solid rgba(212,175,55,0.25);
+    box-shadow: 8px 0 30px rgba(0,0,0,0.4);
+    transform: translateX(-102%); transition: transform .22s ease;
+    font-family: var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  }
+  html.nvd-open .nvd-scrim { opacity: 1; visibility: visible; }
+  html.nvd-open .nvd-panel { transform: none; }
+  html.nvd-open, html.nvd-open body { overflow: hidden; }
+
+  .nvd-head { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; }
+  .nvd-head img { width: 30px; height: 30px; border-radius: 8px; }
+  .nvd-title {
+    flex: 1; margin: 0; font-family: 'Cinzel', serif; font-size: 1rem;
+    letter-spacing: 0.08em; color: #e8c95a;
+  }
+  .nvd-close {
+    width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent;
+    color: #b9b3a2; font-size: 22px; line-height: 1; cursor: pointer;
+  }
+  .nvd-close:hover { background: rgba(255,255,255,0.06); color: #fff; }
+
+  .nvd-group { margin: 0 0 14px; padding: 0; list-style: none; }
+  .nvd-label {
+    margin: 4px 10px 6px; font-size: 0.72rem; letter-spacing: 0.12em;
+    text-transform: uppercase; color: #8f8a7c;
+  }
+  .nvd-link {
+    display: flex; align-items: center; gap: 12px;
+    min-height: 44px; padding: 0 10px; border-radius: 10px;
+    color: inherit; text-decoration: none; font-size: 0.98rem;
+  }
+  .nvd-link:hover { background: rgba(255,255,255,0.05); }
+  .nvd-link[aria-current="page"] {
+    background: rgba(212,175,55,0.14); color: #f3d77a; font-weight: 600;
+  }
+  .nvd-ico { width: 22px; text-align: center; font-size: 1.05rem; }
+  .nvd-who {
+    margin: 0 10px 6px; font-size: 0.8rem; color: #8f8a7c;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .nvd-rule { height: 1px; margin: 6px 10px 12px; background: rgba(212,175,55,0.18); }
+
+  html[data-theme="light"] .nvd-panel { background: #fbf8ef; color: #2a2618; border-right-color: rgba(150,110,20,0.25); }
+  html[data-theme="light"] .nvd-title { color: #8a6410; }
+  html[data-theme="light"] .nvd-link:hover { background: rgba(0,0,0,0.04); }
+  html[data-theme="light"] .nvd-link[aria-current="page"] { background: rgba(190,140,20,0.14); color: #6e4e08; }
+  html[data-theme="light"] .nvd-label,
+  html[data-theme="light"] .nvd-who { color: #7a735f; }
+  html[data-theme="light"] .nvd-close { color: #6c6656; }
+  html[data-theme="light"] .nvd-btn { color: #8a6410; border-color: rgba(150,110,20,0.35); background: rgba(190,140,20,0.08); }
+  html[data-theme="light"] .nvd-btn.nvd-floating { background: rgba(251,248,239,0.95); }
+  @media (prefers-reduced-motion: reduce) { .nvd-panel, .nvd-scrim { transition: none; } }
+</style>
+
+<button type="button" class="nvd-btn" id="nvdOpen" aria-controls="nvdPanel" aria-expanded="false"
+        data-i18n-attr="aria-label:nav.menu" aria-label="Menu">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <path d="M4 7h16M4 12h16M4 17h16"/>
+  </svg>
+</button>
+
+<div class="nvd-scrim" id="nvdScrim"></div>
+<nav class="nvd-panel" id="nvdPanel" aria-hidden="true" data-i18n-attr="aria-label:nav.menu" aria-label="Menu">
+  <div class="nvd-head">
+    <img src="/icon-192.png" alt="">
+    <p class="nvd-title" data-i18n="app.title">Vedic Birth Chart</p>
+    <button type="button" class="nvd-close" id="nvdClose" data-i18n-attr="aria-label:nav.close" aria-label="Close menu">&times;</button>
+  </div>
+
+  {% set items = [
+      ("/", "&#10022;", "nav.chart", "Birth chart"),
+      ("/porutham", "&#128142;", "nav.porutham", "10 Porutham"),
+      ("/rasi-palan", "&#9790;", "rp.open", "Rasi Palan"),
+      ("/panchang", "&#128197;", "pan.open", "Panchangam"),
+      ("/muhurtham", "&#10047;", "mu.open", "Muhurtham"),
+      ("/sky", "&#129680;", "sky.open", "Sky"),
+      ("/glossary", "&#128214;", "gl.open", "Vocabulary"),
+  ] %}
+  <ul class="nvd-group">
+    {% for href, ico, key, label in items %}
+    <li><a class="nvd-link" href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>
+      <span class="nvd-ico" aria-hidden="true">{{ ico | safe }}</span><span data-i18n="{{ key }}">{{ label }}</span></a></li>
+    {% endfor %}
+  </ul>
+
+  <div class="nvd-rule"></div>
+  {% if signed_in %}
+  <p class="nvd-who">{{ signed_in }}</p>
+  {% endif %}
+  <ul class="nvd-group">
+    {% if signed_in %}
+    <li><a class="nvd-link" href="/account"{% if path == "/account" %} aria-current="page"{% endif %}>
+      <span class="nvd-ico" aria-hidden="true">&#128100;</span><span data-i18n="au.account">My account</span></a></li>
+    {% if is_admin %}
+    <li><a class="nvd-link" href="/admin"{% if path == "/admin" %} aria-current="page"{% endif %}>
+      <span class="nvd-ico" aria-hidden="true">&#9881;</span><span data-i18n="nav.admin">Admin</span></a></li>
+    {% endif %}
+    <li><a class="nvd-link" href="/logout">
+      <span class="nvd-ico" aria-hidden="true">&#8617;</span><span data-i18n="au.sign_out">Sign out</span></a></li>
+    {% else %}
+    <li><a class="nvd-link" href="/login"{% if path == "/login" %} aria-current="page"{% endif %}>
+      <span class="nvd-ico" aria-hidden="true">&#128100;</span><span data-i18n="nav.sign_in">Sign in</span></a></li>
+    {% endif %}
+  </ul>
+</nav>
+
+<script>
+(function () {
+  var btn = document.getElementById("nvdOpen");
+  var panel = document.getElementById("nvdPanel");
+  var scrim = document.getElementById("nvdScrim");
+  var closeBtn = document.getElementById("nvdClose");
+  var root = document.documentElement;
+
+  // Seat the button at the start of the page's own header, if it has one.
+  var header = document.querySelector(".app-bar, header[class$='-top']");
+  if (header) header.insertBefore(btn, header.firstChild);
+  else { btn.classList.add("nvd-floating"); document.body.classList.add("nvd-has-floating"); }
+
+  function setOpen(open) {
+    root.classList.toggle("nvd-open", open);
+    btn.setAttribute("aria-expanded", String(open));
+    panel.setAttribute("aria-hidden", String(!open));
+    if (open) closeBtn.focus(); else btn.focus();
+  }
+  btn.addEventListener("click", function () { setOpen(true); });
+  closeBtn.addEventListener("click", function () { setOpen(false); });
+  scrim.addEventListener("click", function () { setOpen(false); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && root.classList.contains("nvd-open")) setOpen(false);
+  });
+  // A swipe to the left closes it, as a phone's own side menus do.
+  var x0 = null;
+  panel.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+  panel.addEventListener("touchend", function (e) {
+    if (x0 !== null && x0 - e.changedTouches[0].clientX > 60) setOpen(false);
+    x0 = null;
+  }, { passive: true });
+  // Coming back with the browser's Back button must not find it still open.
+  window.addEventListener("pageshow", function () { root.classList.remove("nvd-open"); });
+
+  if (window.I18N && document.readyState !== "loading") { I18N.apply(panel); I18N.apply(btn); }
+})();
+</script>

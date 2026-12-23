@@ -120,6 +120,26 @@ app.config.update(SESSION_COOKIE_SECURE=IN_PRODUCTION, SESSION_COOKIE_HTTPONLY=T
 
 storage.init_db()
 
+# The side menu (nav_drawer.html): one copy, put into every HTML page on its
+# way out, standalone pages included, so no page has to carry its own links.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav_drawer.html"), encoding="utf-8") as _f:
+    NAV_DRAWER = app.jinja_env.from_string(_f.read())
+
+
+@app.after_request
+def _add_side_menu(response):
+    if (response.mimetype != "text/html" or response.direct_passthrough
+            or response.is_streamed or response.status_code >= 500):
+        return response
+    html = response.get_data(as_text=True)
+    end = html.rfind("</body>")
+    if end == -1 or 'id="nvdPanel"' in html:
+        return response
+    menu = NAV_DRAWER.render(signed_in=session.get("user_email"),
+                             is_admin=bool(session.get("is_admin")), path=request.path)
+    response.set_data(html[:end] + menu + html[end:])
+    return response
+
 # Sign-in by emailed code (auth.py): /login, /login/code, /logout, /account.
 import auth  # noqa: E402 - needs the app's secret key set first
 app.register_blueprint(auth.bp)
@@ -3142,15 +3162,7 @@ PAGE_TEMPLATE = """
   </div>
   {{ theme_switch | safe }}
   {{ lang_switch | safe }}
-  <a class="porutham-btn" href="/porutham">&#128142; <span data-i18n="nav.porutham">10 Porutham</span></a>
-  <a class="porutham-btn" href="/sky">&#129680; <span data-i18n="sky.open">Sky</span></a>
-  <a class="porutham-btn" href="/panchang">&#128197; <span data-i18n="pan.open">Panchangam</span></a>
-  <a class="porutham-btn" href="/rasi-palan">&#9790; <span data-i18n="rp.open">Rasi Palan</span></a>
-  <a class="porutham-btn" href="/muhurtham">&#10047; <span data-i18n="mu.open">Muhurtham</span></a>
-  <a class="porutham-btn" href="/glossary">&#128214; <span data-i18n="gl.open">Vocabulary</span></a>
-  {% if signed_in_email() %}<a class="porutham-btn" href="/account">&#128100; <span data-i18n="au.account">My account</span></a>
-  {% else %}<a class="porutham-btn" href="/login">&#128100; <span data-i18n="nav.sign_in">Sign in</span></a>{% endif %}
-  <a class="admin-btn" href="/admin">&#9881; <span data-i18n="nav.admin">Admin</span></a>
+  {# Every page link lives in the side menu (nav_drawer.html), added to each page by _add_side_menu. #}
   <button id="installBtn" class="install-btn" type="button">&#128241; <span data-i18n="nav.install">Install</span></button>
 </div>
 
