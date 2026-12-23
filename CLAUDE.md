@@ -484,7 +484,8 @@ first paint, so there is no flash of the wrong one; **dark is the default**
 and "auto" is a choice in the menu, not the fallback. The charts follow the
 theme: their colours are `--chart-*` variables with the navy set as
 fallback, and the light theme's cream set is in `ui_common.html` (a navy
-box on a cream page read as a mistake). The PDF always prints the navy set.
+box on a cream page read as a mistake). The PDF prints the light set
+(`chart_pdf.CHART_LIGHT` - keep it in step with `ui_common.html`).
 
 **Browser state** lives entirely in `localStorage`, never on the server:
 `vedic-chart-lang`, `vedic-theme`, `vedic-form-collapsed`,
@@ -726,10 +727,17 @@ to the Combined view, switch language, and drag a planet on a chart.
 - **Charts are repainted after jyotichart draws them** (`_style_chart_svg`,
   called from `_localize_chart_svg` for every language): navy cells, gold
   rules, a hue per graha (`CHART_GLYPH_COLORS`, each 7:1+ on the navy), the
-  retrograde mark as a small raised `<tspan class="retro">` (the PDF folds it
-  back to "(R)" in `chart_pdf._flatten_retro`), and the South chart's planets
+  retrograde mark as a small raised `<tspan class="retro">`, and the South chart's planets
   re-seated two to a row by `_relayout_south_planets`, which is what lets
   them be 21px instead of 14.
+- **The PDF draws the page's chart, not a copy of it.** `chart_pdf._pdf_chart_svg`
+  swaps the `--chart-*` variables for the light set, names Helvetica-Bold (svglib
+  turns no weight into a bold face), and splits each raised retrograde letter -
+  a `<tspan>`, which svglib cannot draw - into an 11px text of its own;
+  `_place_retro_marks` then seats it after its planet by measuring the glyphs,
+  and `_embolden_drawing_text` thickens Tamil letters, the one face having one
+  weight. svglib puts every `<text>` in a group of its own, so walk the drawing
+  flat (`_drawing_strings`) to see a planet and its mark together.
 - **Saved people belong to accounts.** `/save` needs a signed-in user and
   writes a `Profile` (`db.save_profile`); My account lists, opens and deletes
   them. The old `BirthRecord`s stay in the admin panel.
