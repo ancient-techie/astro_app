@@ -46,6 +46,7 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `dasha_clock.html` | ~910 | The Dasha Clock overlay, injected into the results page |
 | `ui_theme.html` | ~880 | The design layer: tokens, graha colours, light theme, mobile shell, injected at the end of every `<head>` |
 | `ui_shell.html` | ~460 | The shell's chrome and behaviour: menu, bottom tabs, saved charts, city type-ahead, theme switch; injected at the end of every `<body>` |
+| `home.html` | ~300 | The home page around the birth form: a welcome, a live **Today** card (`/panchang-data` for the Panchangam page's saved place, else Chennai) and tiles to every page. Split at `<!-- HOME-BODY -->` / `<!-- HOME-ALWAYS -->` into the Jinja globals `home_hero`, `home_body` (both only while no chart or error is shown; `.layout.is-home` puts the welcome above the form on a phone and beside it on desktop) and `home_always` (the form's folded **Place details** - lat, lng, tz - on every render) |
 | `nav_drawer.html` | ~200 | The side menu (☰): every page link, sign-in/account/admin. `_add_side_menu` (an `after_request` in `app.py`) renders it and inserts it before `</body>` of **every** HTML response, so no page carries its own links; its script moves the button into the page's header (`.app-bar` or `header[class$="-top"]`), else it floats top-left |
 | `ui_icons.html` | ~90 | The stroked icon sprite, injected at the top of every `<body>` |
 | `i18n.py` | ~1.8k | `TERMS` (vocabulary inside data) + `UI` (fixed labels), en/ta |
