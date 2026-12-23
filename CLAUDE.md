@@ -47,6 +47,7 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `ui_theme.html` | ~880 | The design layer: tokens, graha colours, light theme, mobile shell, injected at the end of every `<head>` |
 | `ui_shell.html` | ~460 | The shell's chrome and behaviour: menu, bottom tabs, saved charts, city type-ahead, theme switch; injected at the end of every `<body>` |
 | `home.html` | ~300 | The home page around the birth form: a welcome, a live **Today** card (`/panchang-data` for the Panchangam page's saved place, else Chennai) and tiles to every page. Split at `<!-- HOME-BODY -->` / `<!-- HOME-ALWAYS -->` into the Jinja globals `home_hero`, `home_body` (both only while no chart or error is shown; `.layout.is-home` puts the welcome above the form on a phone and beside it on desktop) and `home_always` (the form's folded **Place details** - lat, lng, tz - on every render) |
+| `ui_common.html` | ~330 | Site-wide fixes added by `_add_side_menu` to **every** HTML response, after the page's own CSS so it wins: the line-icon sprite (`<svg class="ico"><use href="#i-chart"/></svg>`; no emoji as icons), focus rings, the 40px language/theme switches, the contrast tokens (`--muted-2`, each standalone page's `--xx-dim` / light `--xx-gold`), one header layout for `header[class$="-top"]` plus a theme switch where a page has none, landmarks, labels for unnamed fields, swipe hints on sideways-scrolling tables, and a 12px text floor (skips SVG, `sup`, the playground). The part after `<!-- PLAYGROUND -->` is added only on `/play-with-chart` |
 | `nav_drawer.html` | ~200 | The side menu (☰): every page link, sign-in/account/admin. `_add_side_menu` (an `after_request` in `app.py`) renders it and inserts it before `</body>` of **every** HTML response, so no page carries its own links; its script moves the button into the page's header (`.app-bar` or `header[class$="-top"]`), else it floats top-left |
 | `ui_icons.html` | ~90 | The stroked icon sprite, injected at the top of every `<body>` |
 | `i18n.py` | ~1.8k | `TERMS` (vocabulary inside data) + `UI` (fixed labels), en/ta |
@@ -480,9 +481,10 @@ specificity: `.meta-pill.pdf-btn` (0,2,0) beats a bare `.meta-pill`.
 
 **Themes.** `LANG_BOOT_SCRIPT` stamps `data-theme` on `<html>` before the
 first paint, so there is no flash of the wrong one; **dark is the default**
-and "auto" is a choice in the menu, not the fallback. The charts stay navy
-in both themes: a rasi chart is a drawing and should look like itself
-wherever it is read.
+and "auto" is a choice in the menu, not the fallback. The charts follow the
+theme: their colours are `--chart-*` variables with the navy set as
+fallback, and the light theme's cream set is in `ui_common.html` (a navy
+box on a cream page read as a mistake). The PDF always prints the navy set.
 
 **Browser state** lives entirely in `localStorage`, never on the server:
 `vedic-chart-lang`, `vedic-theme`, `vedic-form-collapsed`,
@@ -721,6 +723,19 @@ to the Combined view, switch language, and drag a planet on a chart.
 - **`SIGN_NAME_MAP` misspells Sagittarius** (`"Saggitarius"`). That is baked into
   the app's data; `SIGN_NAME_FULL` is the corrected variant used only by the
   playground page. Do not "fix" the former.
+- **Charts are repainted after jyotichart draws them** (`_style_chart_svg`,
+  called from `_localize_chart_svg` for every language): navy cells, gold
+  rules, a hue per graha (`CHART_GLYPH_COLORS`, each 7:1+ on the navy), the
+  retrograde mark as a small raised `<tspan class="retro">` (the PDF folds it
+  back to "(R)" in `chart_pdf._flatten_retro`), and the South chart's planets
+  re-seated two to a row by `_relayout_south_planets`, which is what lets
+  them be 21px instead of 14.
+- **Saved people belong to accounts.** `/save` needs a signed-in user and
+  writes a `Profile` (`db.save_profile`); My account lists, opens and deletes
+  them. The old `BirthRecord`s stay in the admin panel.
+- **The results page has five tabs** (`data-pane` chart · dasha · gochar ·
+  marriage · strength). They split one page, so the dasha row-tap still feeds
+  boxes in other tabs; anything measured with JS must cope with a hidden pane.
 - Comments here explain **why**, not what. Match that.
 
 ---

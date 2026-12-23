@@ -124,6 +124,11 @@ storage.init_db()
 # way out, standalone pages included, so no page has to carry its own links.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav_drawer.html"), encoding="utf-8") as _f:
     NAV_DRAWER = app.jinja_env.from_string(_f.read())
+# ui_common.html: the icon set and the site-wide fixes (focus, contrast, tap
+# targets, the standalone pages' header and theme switch, landmarks). Not a
+# template; the part after its PLAYGROUND marker is for /play-with-chart only.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_common.html"), encoding="utf-8") as _f:
+    UI_COMMON, UI_COMMON_PLAYGROUND = _f.read().split("<!-- PLAYGROUND -->")
 
 
 @app.after_request
@@ -137,7 +142,8 @@ def _add_side_menu(response):
         return response
     menu = NAV_DRAWER.render(signed_in=session.get("user_email"),
                              is_admin=bool(session.get("is_admin")), path=request.path)
-    response.set_data(html[:end] + menu + html[end:])
+    common = UI_COMMON + (UI_COMMON_PLAYGROUND if request.path == "/play-with-chart" else "")
+    response.set_data(html[:end] + common + menu + html[end:])
     return response
 
 # Sign-in by emailed code (auth.py): /login, /login/code, /logout, /account.
@@ -200,9 +206,10 @@ def geocode():
 
 @app.route("/save", methods=["POST"])
 def save_details():
-    """Explicit "Save details" button - stores the current form values so
-    they show up in /admin. Separate from /generate on purpose: generating a
-    chart should not silently persist anything unless the user asks for it.
+    """Explicit "Save details" button - stores the current form values in
+    the signed-in user's saved charts (My account). Separate from /generate
+    on purpose: generating a chart should not silently persist anything
+    unless the user asks for it.
     """
     form = {
         "name": (request.form.get("name") or "").strip(),
@@ -216,12 +223,18 @@ def save_details():
     }
 
     if not form["name"]:
-        return jsonify({"error": "Enter a name first."}), 400
+        return jsonify({"error_key": "save.need_name"}), 400
+    # Saved people belong to an account now: a visitor who is not signed in
+    # is sent to sign in, rather than dropping strangers' birth details into
+    # the admin's list.
+    if not session.get("user_id"):
+        return jsonify({"error_key": "save.need_sign_in"}), 401
 
     try:
-        record_id = storage.save_birth_record(form)
-    except Exception as db_err:
-        return jsonify({"error": f"Could not save: {db_err}"}), 500
+        record_id = storage.save_profile(session["user_id"], form)
+    except Exception:
+        app.logger.exception("save_profile failed")
+        return jsonify({"error_key": "save.failed"}), 500
 
     return jsonify({"ok": True, "id": record_id})
 
@@ -1077,14 +1090,125 @@ def build_playground_url(subject):
 _SVG_TEXT_NODE_RE = re.compile(r"(<text\b[^>]*>)([^<]*)(</text>)")
 
 
+# jyotichart draws black cells, yellow rules, a red frame and white 14px
+# glyphs. _style_chart_svg repaints the finished SVG in the site's navy and
+# gold, and gives each graha a hue of its own - bright enough to hold 7:1 or
+# better on the navy, so colour adds recognition without costing legibility.
+# These are the dark theme's; the light theme's cream set (4.9:1 or better)
+# lives in ui_common.html as --chart-* variables.
+CHART_NAVY = "#141a3a"
+CHART_NAVY_CENTRE = "#0f1430"
+CHART_RULE = "#7d6a35"
+CHART_FRAME = "#d4af37"
+CHART_GLYPH_COLORS = {
+    "Sun": "#ffb347", "Moon": "#eef0ff", "Mars": "#ff8a73", "Mercury": "#72e3a4",
+    "Jupiter": "#ffd966", "Venus": "#ffa8dc", "Saturn": "#a9c2ff",
+    "Rahu": "#cdb8ff", "Ketu": "#ffc9a3",
+}
+CHART_ASC_COLOR = "#f0d878"
+CHART_SIGN_NUM_COLOR = "#8f98c4"
+_CHART_FONT = "'Noto Sans Tamil', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif"
+# Each planet's <text> follows a "<!-- ****** Sun ****** -->" comment.
+_CHART_PLANET_RE = re.compile(r"(<!--\s*\*+\s*(\w+)\s*\*+\s*-->\s*<text\b[^>]*?)fill=\"white\"")
+
+
+_SOUTH_SIGN_RECT_RE = re.compile(
+    r'<rect id ?="(aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces)"'
+    r' width="(\d+)" height="(\d+)" x="(\d+)" y="(\d+)"')
+_PLANET_TEXT_RE = re.compile(r'<text y="(\d+)" x="(\d+)"([^>]*class="planet"[^>]*)>')
+
+
+def _relayout_south_planets(svg):
+    """Seat each South-chart box's grahas in tidy rows of two.
+
+    jyotichart staggers a box's planets 30px right and 8px down, which suits
+    two-letter English glyphs and nothing longer: a Tamil one, or any with a
+    retrograde mark, runs into its neighbour. A box is 120 x 80, so two
+    columns of ~54px and rows 21px apart hold six without touching; a box
+    with more (rare) goes to three columns.
+    """
+    boxes = [(int(x), int(y), int(w), int(h)) for _, w, h, x, y in _SOUTH_SIGN_RECT_RE.findall(svg)]
+    if len(boxes) != 12:
+        return svg
+    seats = {}
+    for m in _PLANET_TEXT_RE.finditer(svg):
+        px, py = int(m.group(2)), int(m.group(1))
+        for b in boxes:
+            if b[0] <= px < b[0] + b[2] and b[1] <= py - 6 < b[1] + b[3]:
+                seats.setdefault(b, []).append(m.start())
+                break
+    where = {}
+    for (bx, by, bw, bh), starts in seats.items():
+        cols = 2 if len(starts) <= 6 else 3
+        colw = (bw - 14) / cols
+        for i, start in enumerate(starts):
+            # Three to a row only fits at a smaller size.
+            where[start] = (round(bx + 8 + (i % cols) * colw), round(by + 26 + (i // cols) * 23),
+                            True if cols == 3 else False)
+
+    def place(m):
+        if m.start() not in where:
+            return m.group(0)
+        x, y, small = where[m.start()]
+        rest = m.group(3).replace('class="planet"', 'class="planet planet-sm"') if small else m.group(3)
+        return f'<text y="{y}" x="{x}"{rest}>'
+    return _PLANET_TEXT_RE.sub(place, svg)
+
+
+def _cv(name, dark):
+    """A chart colour as a CSS variable with the dark palette as fallback.
+
+    The page sets the light theme's values on html[data-theme="light"]
+    (ui_common.html), so one drawing serves both themes; the PDF, which reads
+    no CSS, folds every var() back to its fallback (chart_pdf._flatten_vars).
+    Written as style="fill:..." because presentation attributes take no var().
+    """
+    return f"var(--chart-{name},{dark})"
+
+
+def _style_chart_svg(svg_markup):
+    """Repaint a jyotichart SVG in the site's palette (see CHART_* above)."""
+    cell, rule, frame = _cv("cell", CHART_NAVY), _cv("rule", CHART_RULE), _cv("frame", CHART_FRAME)
+    svg = (svg_markup
+           .replace("fill:black;stroke-width:3;stroke:red", f"fill:{cell};stroke-width:2.5;stroke:{frame}")
+           .replace("fill:black;stroke:yellow;stroke-width:2", f"fill:{cell};stroke:{rule};stroke-width:1.2")
+           .replace("stroke:yellow", f"stroke:{rule}")
+           .replace("fill:black", f"fill:{cell}"))
+    # The centre box sits a shade deeper, so the name reads as a caption.
+    svg = re.sub(r'(<rect id = "center"[^>]*style="fill:)[^;]+', lambda m: m.group(1) + _cv("centre", CHART_NAVY_CENTRE), svg)
+    svg = _CHART_PLANET_RE.sub(
+        lambda m: m.group(1) + f'style="fill:{_cv("g-" + m.group(2).lower(), CHART_GLYPH_COLORS.get(m.group(2), "#f3ead6"))}"', svg)
+    svg = _relayout_south_planets(svg)
+    # The retrograde mark: "(R)" / "(வ)" written out made a label too wide
+    # for jyotichart's 30px planet grid, so two grahas in one box ran into
+    # each other. A small raised letter says the same in a third of the room;
+    # the underline jyotichart adds for it goes, as the letter says it now.
+    # The PDF (svglib, no tspan) folds it back - chart_pdf._flatten_retro.
+    svg = svg.replace(' text-decoration="underline"', "")
+    svg = re.sub(r'(<text\b[^>]*class="planet"[^>]*>)([^<]+?)\((R|\u0bb5)\)</text>',
+                 r'\1\2<tspan class="retro" font-size="10" dy="-6" fill-opacity="0.85">\3</tspan></text>', svg)
+    svg = re.sub(r'(<text id ?="\w+Asc"[^>]*?)fill="pink"', lambda m: m.group(1) + f'style="fill:{_cv("asc", CHART_ASC_COLOR)}"', svg)
+    svg = (svg.replace('fill="pink"', f'style="fill:{_cv("num", CHART_SIGN_NUM_COLOR)}"')
+              .replace('fill="white"', f'style="fill:{_cv("ink", "#f3ead6")}"'))
+    # Type: one family that has Tamil, and the South chart's glyphs up from
+    # 14px to 21px - room _relayout_south_planets made (the North chart's
+    # are 20px already). The centre caption keeps its size.
+    svg = re.sub(r"font: bold (\d+)px sans-serif",
+                 lambda m: f"font-weight: 700; font-size: {m.group(1)}px; font-family: {_CHART_FONT}", svg)
+    svg = svg.replace(".planet { font-weight: 700; font-size: 14px;", ".planet { font-weight: 700; font-size: 21px;")
+    svg = svg.replace("</style>", "    .planet-sm { font-size: 14px; }\n  </style>", 1)
+    return svg
+
+
 def _localize_chart_svg(svg_markup, lang):
-    """Translate the labels jyotichart generates on its own.
+    """Translate the labels jyotichart generates on its own, then repaint the
+    chart in the site's palette (_style_chart_svg) - in every language.
 
     Planet glyphs are already passed in translated, so they never match a key
     here; the person's name is left alone for the same reason.
     """
     if lang == i18n.DEFAULT_LANGUAGE:
-        return svg_markup
+        return _style_chart_svg(svg_markup)
 
     word = i18n.t("chart.word", lang)
     replacements = {
@@ -1104,7 +1228,7 @@ def _localize_chart_svg(svg_markup, lang):
         content = match.group(2).strip()
         return match.group(1) + replacements.get(content, match.group(2)) + match.group(3)
 
-    return _SVG_TEXT_NODE_RE.sub(replace, svg_markup)
+    return _style_chart_svg(_SVG_TEXT_NODE_RE.sub(replace, svg_markup))
 
 
 def _read_chart_svg(output_dir, filename):
@@ -2641,14 +2765,19 @@ PAGE_TEMPLATE = """
     .charts-grid { grid-template-columns: 1fr 1fr; }
   }
   .chart-card {
-    background: #efe4c9;
+    background: #10163a;
+    border: 1px solid rgba(212,175,55,0.3);
     border-radius: var(--radius-md);
-    padding: 16px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.35), 0 0 0 1px rgba(212,175,55,0.2);
+    padding: 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
   }
+  html[data-theme="light"] .chart-card {
+    background: #fffdf7; border-color: rgba(138,106,18,0.3); box-shadow: 0 4px 16px rgba(80,60,10,0.08);
+  }
+  html[data-theme="light"] .chart-card h3 { color: #735710; }
   .chart-card h3 {
     margin: 0 0 10px;
-    color: #7a5c10;
+    color: #f0d878;
     font-family: 'Cinzel', serif;
     font-size: 13px;
     font-weight: 700;
@@ -3130,19 +3259,26 @@ PAGE_TEMPLATE = """
   /* Results tabs. The Chart pane holds everything this page has always
      shown; the Strength pane holds strength_panel.html, which scores the
      natal chart against the gochar of a tapped dasha period. */
+  /* Five tabs: on a phone they run off the edge and scroll, rather than
+     squeezing five words into 340px. */
   .result-tabs {
     display: flex;
     gap: 6px;
     margin: 22px 0 4px;
     border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
+  .result-tabs::-webkit-scrollbar { display: none; }
   .result-tab {
-    flex: 1;
-    padding: 11px 14px;
-    font-family: 'Cinzel', serif;
-    font-size: 12px;
+    flex: 1 0 auto;
+    min-height: 44px;
+    padding: 10px 16px;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
+    white-space: nowrap;
     color: var(--muted);
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -3172,7 +3308,7 @@ PAGE_TEMPLATE = """
   {{ theme_switch | safe }}
   {{ lang_switch | safe }}
   {# Every page link lives in the side menu (nav_drawer.html), added to each page by _add_side_menu. #}
-  <button id="installBtn" class="install-btn" type="button">&#128241; <span data-i18n="nav.install">Install</span></button>
+  <button id="installBtn" class="install-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> <span data-i18n="nav.install">Install</span></button>
 </div>
 
 <div class="layout{% if charts %} form-collapsed{% elif not error %} is-home{% endif %}">
@@ -3190,7 +3326,8 @@ PAGE_TEMPLATE = """
     {% endif %}
     <div class="form-body" id="formBody">
     <label class="field-label" for="name" data-i18n="form.name">Name</label>
-    <input type="text" id="name" name="name" value="{{ form.name }}" required>
+    <input type="text" id="name" name="name" value="{{ form.name }}" required autocomplete="name"
+           placeholder="e.g. Lakshmi" data-i18n-attr="placeholder:form.name_ph">
 
     <label class="field-label" for="city" data-i18n="form.city">Birth city</label>
     <div class="place-row">
@@ -3198,7 +3335,7 @@ PAGE_TEMPLATE = """
              placeholder="e.g. Mumbai, India" data-i18n-attr="placeholder:form.city_placeholder">
       <button type="button" id="confirmPlaceBtn" class="confirm-btn" data-i18n="form.confirm_place">Confirm place</button>
     </div>
-    <small class="geo-status" id="geoStatus" data-i18n="geo.idle">Type a city and hit Confirm place to fill in the coordinates.</small>
+    <small class="geo-status" id="geoStatus" data-i18n="geo.idle_auto">{{ t('geo.idle_auto') }}</small>
 
     <div class="row">
       <div>
@@ -3221,11 +3358,11 @@ PAGE_TEMPLATE = """
       <div class="row">
         <div>
           <label class="field-label" for="lat" data-i18n="form.lat">Latitude</label>
-          <input type="number" step="any" id="lat" name="lat" value="{{ form.lat }}" placeholder="19.0760" required>
+          <input type="number" step="any" id="lat" name="lat" value="{{ form.lat }}" placeholder="19.0760">
         </div>
         <div>
           <label class="field-label" for="lng" data-i18n="form.lng">Longitude</label>
-          <input type="number" step="any" id="lng" name="lng" value="{{ form.lng }}" placeholder="72.8777" required>
+          <input type="number" step="any" id="lng" name="lng" value="{{ form.lng }}" placeholder="72.8777">
         </div>
       </div>
       <small class="hint" data-i18n="form.latlng_hint">Filled in automatically by "Confirm place", or type them in yourself.</small>
@@ -3248,7 +3385,11 @@ PAGE_TEMPLATE = """
 
     <button type="submit" class="submit-btn" data-i18n="form.submit">Generate Chart</button>
     <button type="button" id="saveDetailsBtn" class="save-btn" data-i18n="form.save">Save details</button>
-    <small class="save-status" id="saveStatus" data-i18n="save.idle">Saves this person's details so they show up in the admin panel - doesn't generate a chart.</small>
+    {% if signed_in_email() %}
+    <small class="save-status" id="saveStatus" data-i18n="save.idle">{{ t('save.idle') }}</small>
+    {% else %}
+    <small class="save-status" id="saveStatus"><a href="/login?next=/" data-i18n="save.idle_out">{{ t('save.idle_out') }}</a></small>
+    {% endif %}
     </div><!-- /form-body -->
   </form>
 
@@ -3264,7 +3405,7 @@ PAGE_TEMPLATE = """
         <span class="meta-pill accent"><span data-i18n="meta.navamsa_asc">Navamsa Asc:</span>
           <b data-i18n-term="sign:{{ navamsa_ascendant }}">{{ navamsa_ascendant }}</b></span>
         {% if playground_url %}
-          <a class="meta-pill playground-btn" href="{{ playground_url }}" target="_blank" rel="noopener">&#129418; <span data-i18n="meta.playground">Play with Chart</span></a>
+          <a class="meta-pill playground-btn" href="{{ playground_url }}" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg> <span data-i18n="meta.playground">Play with Chart</span></a>
         {% endif %}
         <!-- Re-posts the same birth details to /download-pdf, so the export
              works on its own without any JS or server-side session state.
@@ -3275,7 +3416,7 @@ PAGE_TEMPLATE = """
             <input type="hidden" name="{{ field }}" value="{{ form[field] }}">
           {% endfor %}
           <input type="hidden" name="lang" value="en" data-lang-field>
-          <button type="submit" class="meta-pill pdf-btn">&#11015; <span data-i18n="meta.download_pdf">Download PDF</span></button>
+          <button type="submit" class="meta-pill pdf-btn"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> <span data-i18n="meta.download_pdf">Download PDF</span></button>
         </form>
         <!-- The sixteen divisional charts, on their own page - re-posted the
              same way as the PDF, so that page needs no session either. -->
@@ -3283,7 +3424,7 @@ PAGE_TEMPLATE = """
           {% for field in ['name', 'city', 'date', 'time', 'lat', 'lng', 'tz', 'style'] %}
             <input type="hidden" name="{{ field }}" value="{{ form[field] }}">
           {% endfor %}
-          <button type="submit" class="meta-pill pdf-btn">&#10022; <span data-i18n="vc.open">Varga Chakra</span></button>
+          <button type="submit" class="meta-pill pdf-btn"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg> <span data-i18n="vc.open">Varga Chakra</span></button>
         </form>
         <!-- The muhurtham finder, re-posted the same way; that page keeps
              only the janma star and rasi out of it. -->
@@ -3291,13 +3432,19 @@ PAGE_TEMPLATE = """
           {% for field in ['name', 'city', 'date', 'time', 'lat', 'lng', 'tz', 'style'] %}
             <input type="hidden" name="{{ field }}" value="{{ form[field] }}">
           {% endfor %}
-          <button type="submit" class="meta-pill pdf-btn">&#10047; <span data-i18n="mu.open">Muhurtham</span></button>
+          <button type="submit" class="meta-pill pdf-btn"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg> <span data-i18n="mu.open">Muhurtham</span></button>
         </form>
       </div>
 
       <div class="result-tabs" role="tablist">
         <button type="button" class="result-tab active-tab" role="tab" aria-selected="true"
                 data-pane-tab="chart" data-i18n="st.tab_chart">Chart</button>
+        <button type="button" class="result-tab" role="tab" aria-selected="false"
+                data-pane-tab="dasha" data-i18n="res.tab_dasha">Dasha</button>
+        <button type="button" class="result-tab" role="tab" aria-selected="false"
+                data-pane-tab="gochar" data-i18n="res.tab_gochar">Gochar</button>
+        <button type="button" class="result-tab" role="tab" aria-selected="false"
+                data-pane-tab="marriage" data-i18n="res.tab_marriage">Marriage</button>
         <button type="button" class="result-tab" role="tab" aria-selected="false"
                 data-pane-tab="strength" data-i18n="st.tab_strength">Strength</button>
       </div>
@@ -3344,9 +3491,66 @@ PAGE_TEMPLATE = """
         </table>
       </div>
 
+      <div class="section-title"><span data-i18n="section.conj_degree">Conjunctions &ndash; By Degree (Orb)</span><a class="gl-help" href="/glossary#orb" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
+      <small class="hint" data-i18n="conj_degree.hint">
+        Grahas (and the Ascendant) within 10&deg; of each other, worked out from
+        actual longitude - not just a shared sign. Two bodies a couple of
+        degrees apart but straddling a sign boundary still count; two bodies
+        in the same sign but many degrees apart do not. See "By Sign" below
+        for the traditional whole-sign view.
+      </small>
+      {% if conjunctions %}
+      <div class="houses-box houses-box-row">
+        {% for c in conjunctions %}
+        <div class="planet-block">
+          <div class="planet-name">
+            {% for m in c.members %}<span data-i18n-term="planet:{{ m.planet }}">{{ m.planet }}</span>{% if not loop.last %} + {% endif %}{% endfor %}
+            <span class="conj-tier conj-tier-{{ c.tightest_tier | lower }}" data-i18n-term="conj_tier:{{ c.tightest_tier }}">{{ c.tightest_tier }}</span>
+          </div>
+          <div class="detail-line"><span class="dl-label" data-i18n="conj.signs_label">Sign(s)</span>{% for s in c.signs %}<span data-i18n-term="sign:{{ s }}">{{ s }}</span>{% if not loop.last %} &rarr; {% endif %}{% endfor %}</div>
+          {% for m in c.members %}
+          <div class="detail-line"><span class="dl-label" data-i18n-term="planet:{{ m.planet }}">{{ m.planet }}</span>{{ m.degree }} <span data-i18n-term="sign:{{ m.sign }}">{{ m.sign }}</span></div>
+          {% endfor %}
+          <div class="muted-line conj-pairs">
+            {% for p in c.pairs %}<span data-i18n-term="planet:{{ p.a }}">{{ p.a }}</span>&ndash;<span data-i18n-term="planet:{{ p.b }}">{{ p.b }}</span>: {{ p.orb }} <span data-i18n="conj.apart">apart</span> (<span data-i18n-term="conj_tier:{{ p.tier }}">{{ p.tier }}</span>){% if not loop.last %} &middot; {% endif %}{% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="houses-box"><div class="placeholder-small" data-i18n="conj_degree.none">No conjunctions within 10&deg; in this chart.</div></div>
+      {% endif %}
+
+      <div class="section-title"><span data-i18n="section.conj_sign">Conjunctions &ndash; By Sign (Rashi)</span><a class="gl-help" href="/glossary#serkkai" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
+      <small class="hint" data-i18n="conj_sign.hint">
+        The traditional whole-sign yuti: every pair of grahas (and the
+        Ascendant) sharing a sign, however many degrees apart within it -
+        with that gap shown alongside, so a tight 2&deg; pairing and a loose
+        25&deg; one in the same sign aren't lumped together as equivalent.
+      </small>
+      {% if sign_conjunctions %}
+      <div class="houses-box houses-box-row">
+        {% for s in sign_conjunctions %}
+        <div class="planet-block">
+          <div class="planet-name" data-i18n-term="sign:{{ s.sign }}">{{ s.sign }}</div>
+          {% for m in s.members %}
+          <div class="detail-line"><span class="dl-label" data-i18n-term="planet:{{ m.planet }}">{{ m.planet }}</span>{{ m.degree }}</div>
+          {% endfor %}
+          <div class="muted-line conj-pairs">
+            {% for p in s.pairs %}<span data-i18n-term="planet:{{ p.a }}">{{ p.a }}</span>&ndash;<span data-i18n-term="planet:{{ p.b }}">{{ p.b }}</span>: {{ p.diff }} <span data-i18n="conj.apart">apart</span>{% if not loop.last %} &middot; {% endif %}{% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="houses-box"><div class="placeholder-small" data-i18n="conj_sign.none">No two bodies share a sign in this chart.</div></div>
+      {% endif %}
+      </div><!-- /tab-pane chart -->
+
+      <div class="tab-pane" data-pane="dasha">
       <div class="section-title"><span data-i18n="section.dasha">Vimshottari Mahadasha</span><a class="gl-help" href="/glossary#vimshottari" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a>
         <button type="button" id="dashaClockBtn" class="dc-open-btn">
-          <span class="dc-btn-glyph" aria-hidden="true">&#9201;</span><span data-i18n="dc.open">Dasha Clock</span>
+          <svg class="ico dc-btn-glyph" aria-hidden="true"><use href="#i-clock"/></svg><span data-i18n="dc.open">Dasha Clock</span>
         </button>
       </div>
       <small class="hint" data-i18n="dasha.hint">Tap any row to expand its sub-periods (Antardasha &rarr; Pratyantardasha &rarr; Sookshma Dasha). Tap again to collapse.</small>
@@ -3392,6 +3596,9 @@ PAGE_TEMPLATE = """
       </div>
       <script id="dashaHouseData" type="application/json">{{ dasha_house_json | safe }}</script>
 
+      </div><!-- /tab-pane dasha -->
+
+      <div class="tab-pane" data-pane="gochar">
       <div class="section-title"><span data-i18n="section.gochar">Gochar (Transit) for this Period</span><a class="gl-help" href="/glossary#gochar" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
       <small class="hint" data-i18n="gochar.hint">
         Tap any Dasha, Bhukti, Antaram or Sookshma row above, then pick a date
@@ -3516,6 +3723,9 @@ PAGE_TEMPLATE = """
       </div>
       {% endif %}
 
+      </div><!-- /tab-pane gochar -->
+
+      <div class="tab-pane" data-pane="marriage">
       <div class="section-title"><span data-i18n="section.marriage">3-7-11 Connection (Marriage)</span><a class="gl-help" href="/glossary#three_seven_eleven" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
       <small class="hint" data-i18n="marriage.hint">
         For marriage timing, the Dasha, Bhukti and Antaram lords should each
@@ -3529,61 +3739,7 @@ PAGE_TEMPLATE = """
       <div id="marriageBox" class="houses-box"></div>
       <script id="marriageData" type="application/json">{{ marriage_json | safe }}</script>
 
-      <div class="section-title"><span data-i18n="section.conj_degree">Conjunctions &ndash; By Degree (Orb)</span><a class="gl-help" href="/glossary#orb" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
-      <small class="hint" data-i18n="conj_degree.hint">
-        Grahas (and the Ascendant) within 10&deg; of each other, worked out from
-        actual longitude - not just a shared sign. Two bodies a couple of
-        degrees apart but straddling a sign boundary still count; two bodies
-        in the same sign but many degrees apart do not. See "By Sign" below
-        for the traditional whole-sign view.
-      </small>
-      {% if conjunctions %}
-      <div class="houses-box houses-box-row">
-        {% for c in conjunctions %}
-        <div class="planet-block">
-          <div class="planet-name">
-            {% for m in c.members %}<span data-i18n-term="planet:{{ m.planet }}">{{ m.planet }}</span>{% if not loop.last %} + {% endif %}{% endfor %}
-            <span class="conj-tier conj-tier-{{ c.tightest_tier | lower }}" data-i18n-term="conj_tier:{{ c.tightest_tier }}">{{ c.tightest_tier }}</span>
-          </div>
-          <div class="detail-line"><span class="dl-label" data-i18n="conj.signs_label">Sign(s)</span>{% for s in c.signs %}<span data-i18n-term="sign:{{ s }}">{{ s }}</span>{% if not loop.last %} &rarr; {% endif %}{% endfor %}</div>
-          {% for m in c.members %}
-          <div class="detail-line"><span class="dl-label" data-i18n-term="planet:{{ m.planet }}">{{ m.planet }}</span>{{ m.degree }} <span data-i18n-term="sign:{{ m.sign }}">{{ m.sign }}</span></div>
-          {% endfor %}
-          <div class="muted-line conj-pairs">
-            {% for p in c.pairs %}<span data-i18n-term="planet:{{ p.a }}">{{ p.a }}</span>&ndash;<span data-i18n-term="planet:{{ p.b }}">{{ p.b }}</span>: {{ p.orb }} <span data-i18n="conj.apart">apart</span> (<span data-i18n-term="conj_tier:{{ p.tier }}">{{ p.tier }}</span>){% if not loop.last %} &middot; {% endif %}{% endfor %}
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <div class="houses-box"><div class="placeholder-small" data-i18n="conj_degree.none">No conjunctions within 10&deg; in this chart.</div></div>
-      {% endif %}
-
-      <div class="section-title"><span data-i18n="section.conj_sign">Conjunctions &ndash; By Sign (Rashi)</span><a class="gl-help" href="/glossary#serkkai" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
-      <small class="hint" data-i18n="conj_sign.hint">
-        The traditional whole-sign yuti: every pair of grahas (and the
-        Ascendant) sharing a sign, however many degrees apart within it -
-        with that gap shown alongside, so a tight 2&deg; pairing and a loose
-        25&deg; one in the same sign aren't lumped together as equivalent.
-      </small>
-      {% if sign_conjunctions %}
-      <div class="houses-box houses-box-row">
-        {% for s in sign_conjunctions %}
-        <div class="planet-block">
-          <div class="planet-name" data-i18n-term="sign:{{ s.sign }}">{{ s.sign }}</div>
-          {% for m in s.members %}
-          <div class="detail-line"><span class="dl-label" data-i18n-term="planet:{{ m.planet }}">{{ m.planet }}</span>{{ m.degree }}</div>
-          {% endfor %}
-          <div class="muted-line conj-pairs">
-            {% for p in s.pairs %}<span data-i18n-term="planet:{{ p.a }}">{{ p.a }}</span>&ndash;<span data-i18n-term="planet:{{ p.b }}">{{ p.b }}</span>: {{ p.diff }} <span data-i18n="conj.apart">apart</span>{% if not loop.last %} &middot; {% endif %}{% endfor %}
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <div class="houses-box"><div class="placeholder-small" data-i18n="conj_sign.none">No two bodies share a sign in this chart.</div></div>
-      {% endif %}
-      </div><!-- /tab-pane chart -->
+      </div><!-- /tab-pane marriage -->
 
       <div class="tab-pane" data-pane="strength">
         <script id="strengthNatalData" type="application/json">{{ natal_positions_json | safe }}</script>
@@ -4385,6 +4541,10 @@ PAGE_TEMPLATE = """
 
         latInput.value = data.lat;
         lngInput.value = data.lng;
+        // The lookup knows the place's zone too; a birth in Singapore read
+        // as Asia/Kolkata would be two and a half hours out.
+        if (data.tz) document.getElementById("tz").value = data.tz;
+        confirmedCity = place;
         setStatus(data.address + " → " + data.lat + ", " + data.lng, "ok");
       } catch (err) {
         setStatus(I18N.t("geo.offline"), "bad");
@@ -4394,6 +4554,31 @@ PAGE_TEMPLATE = """
     }
 
     btn.addEventListener("click", confirmPlace);
+
+    // "Confirm place" is optional: a typed city is looked up by itself when
+    // the box is left, and again on Generate if it never was. Editing the
+    // city empties the coordinates, so stale ones can never ride along.
+    let confirmedCity = latInput.value && lngInput.value ? cityInput.value.trim() : null;
+    cityInput.addEventListener("input", () => {
+      if (cityInput.value.trim() !== confirmedCity) { latInput.value = ""; lngInput.value = ""; }
+    });
+    cityInput.addEventListener("change", () => {
+      if (cityInput.value.trim() && cityInput.value.trim() !== confirmedCity) confirmPlace();
+    });
+    const form = btn.closest("form");
+    // Latitude and longitude are not `required`: the browser would refuse
+    // the form before this could look the city up. This is the check.
+    form.addEventListener("submit", async (e) => {
+      if (latInput.value && lngInput.value) return;
+      e.preventDefault();
+      if (!cityInput.value.trim()) {
+        setStatus(I18N.t("geo.need_city"), "bad");
+        cityInput.focus();
+        return;
+      }
+      await confirmPlace();
+      if (latInput.value && lngInput.value) form.requestSubmit ? form.requestSubmit() : form.submit();
+    });
 
     // Enter inside the city box should confirm the place, not submit the form.
     cityInput.addEventListener("keydown", (e) => {
@@ -4420,8 +4605,8 @@ PAGE_TEMPLATE = """
     });
   })();
 
-  // "Save details" - stores the current form values in the database so they
-  // show up in /admin, without generating a chart or leaving this page.
+  // "Save details" - stores the current form values in the signed-in user's
+  // saved charts (My account), without generating a chart or leaving the page.
   (function () {
     const btn = document.getElementById("saveDetailsBtn");
     const status = document.getElementById("saveStatus");
@@ -4453,8 +4638,19 @@ PAGE_TEMPLATE = """
         });
         const result = await res.json();
 
+        if (res.status === 401) {
+          // Not signed in: say so, with the way in, and come back here after.
+          status.className = "save-status bad";
+          status.removeAttribute("data-i18n");
+          status.innerHTML = "";
+          const a = document.createElement("a");
+          a.href = "/login?next=/";
+          a.textContent = I18N.t("save.need_sign_in");
+          status.appendChild(a);
+          return;
+        }
         if (!res.ok) {
-          setStatus(result.error || I18N.t("save.failed"), "bad");
+          setStatus(I18N.t(result.error_key || "save.failed"), "bad");
           return;
         }
 
@@ -4584,6 +4780,8 @@ PAGE_TEMPLATE = """
         b.setAttribute("aria-selected", String(on));
       });
       panes.forEach((p) => p.classList.toggle("active-pane", p.dataset.pane === name));
+      const on = tabs.querySelector(`[data-pane-tab="${name}"]`);
+      if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
       // The charts inside the Strength pane are laid out with JS that needs
       // real measurements, which a display:none subtree cannot give.
       if (name === "strength") window.dispatchEvent(new Event("resize"));
@@ -5907,24 +6105,23 @@ ADMIN_TEMPLATE = """
 </html>
 """
 
+# The home form opens empty, with examples as placeholders: a pre-filled
+# "Guest, Mumbai, now" made it easy to draw a chart for nobody. Only the
+# zone is set, as most readers are in India; a place lookup replaces it.
 DEFAULT_FORM = {
-    "name": "Guest",
-    "city": "Mumbai",
-    "lat": "19.0760",
-    "lng": "72.8777",
+    "name": "",
+    "city": "",
+    "date": "",
+    "time": "",
+    "lat": "",
+    "lng": "",
     "tz": "Asia/Kolkata",
     "style": "south",
 }
 
 
 def default_form():
-    # Date and time are "now" at the default place, so they have to be read
-    # per request - a module-level value would freeze at server start.
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    now = datetime.now(ZoneInfo(DEFAULT_FORM["tz"]))
-    return dict(DEFAULT_FORM, date=now.strftime("%Y-%m-%d"),
-                time=now.strftime("%H:%M"))
+    return dict(DEFAULT_FORM)
 
 
 @app.route("/", methods=["GET"])

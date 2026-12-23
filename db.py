@@ -260,3 +260,55 @@ def get_birth_record(record_id):
         return _row_to_dict(row) if row else None
     finally:
         session.close()
+
+
+# ---------------------------------------------------------------------------
+# A signed-in user's saved people (Profile): "Save details" on the home page
+# writes here, and My account lists them. Every call takes the user's id, so
+# one account can never read or delete another's.
+# ---------------------------------------------------------------------------
+
+def _profile_to_dict(row):
+    return {"id": row.id, "name": row.name, "relation": row.relation, "city": row.city,
+            "date": row.dob, "time": row.tob, "lat": row.lat, "lng": row.lng, "tz": row.tz,
+            "updated_at": row.updated_at}
+
+
+def save_profile(user_id, form):
+    """Add a person to the user's saved charts, or refresh the one already
+    saved with the same name, date and time of birth. Returns its id."""
+    session = SessionLocal()
+    try:
+        row = (session.query(Profile)
+               .filter_by(user_id=user_id, name=form["name"], dob=form["date"], tob=form["time"])
+               .first())
+        if row is None:
+            row = Profile(user_id=user_id, name=form["name"], dob=form["date"], tob=form["time"])
+            session.add(row)
+        row.city, row.lat, row.lng, row.tz = form["city"], form["lat"], form["lng"], form["tz"]
+        row.updated_at = datetime.utcnow()
+        session.commit()
+        return row.id
+    finally:
+        session.close()
+
+
+def list_profiles(user_id):
+    session = SessionLocal()
+    try:
+        rows = (session.query(Profile).filter_by(user_id=user_id)
+                .order_by(Profile.updated_at.desc()).all())
+        return [_profile_to_dict(r) for r in rows]
+    finally:
+        session.close()
+
+
+def delete_profile(user_id, profile_id):
+    """True if the user had that profile and it is gone now."""
+    session = SessionLocal()
+    try:
+        n = session.query(Profile).filter_by(user_id=user_id, id=profile_id).delete()
+        session.commit()
+        return bool(n)
+    finally:
+        session.close()
