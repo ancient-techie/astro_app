@@ -46,6 +46,7 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `dasha_clock.html` | ~910 | The Dasha Clock overlay, injected into the results page |
 | `ui_theme.html` | ~880 | The design layer: tokens, graha colours, light theme, mobile shell, injected at the end of every `<head>` |
 | `ui_shell.html` | ~460 | The shell's chrome and behaviour: menu, bottom tabs, saved charts, city type-ahead, theme switch; injected at the end of every `<body>` |
+| `nav_drawer.html` | ~200 | The side menu (☰): every page link, sign-in/account/admin. `_add_side_menu` (an `after_request` in `app.py`) renders it and inserts it before `</body>` of **every** HTML response, so no page carries its own links; its script moves the button into the page's header (`.app-bar` or `header[class$="-top"]`), else it floats top-left |
 | `ui_icons.html` | ~90 | The stroked icon sprite, injected at the top of every `<body>` |
 | `i18n.py` | ~1.8k | `TERMS` (vocabulary inside data) + `UI` (fixed labels), en/ta |
 | `chart_pdf.py` | ~750 | ReportLab A4 export of the results page |
@@ -258,7 +259,7 @@ line it marks.
 
 **It is a copy.** The scoring engine and chart factory were lifted from
 `chart_playground.html`, which stays **byte-identical** — assert that
-(`len(/play-with-chart) == 162805`) after touching either file. Keeping the copy
+(`len(open('chart_playground.html','rb').read()) == 162805`; the served page is longer by the side menu) after touching either file. Keeping the copy
 close to the original is deliberate so the two still diff cleanly.
 
 Consequences worth knowing:
@@ -636,7 +637,7 @@ leave `/play-with-chart` byte-identical — a single assertion catches a stray
 edit to the original:
 
 ```python
-assert len(c.get("/play-with-chart").get_data()) == 162805
+assert len(open("chart_playground.html", "rb").read()) == 162805   # the response adds the side menu
 ```
 
 **No raw i18n keys reached the page.** Cheap, and catches a key added to the
