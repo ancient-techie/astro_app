@@ -23,6 +23,7 @@ a font that carries the glyphs:
     pip install reportlab svglib uharfbuzz
 """
 
+import copy
 import io
 import os
 import re
@@ -253,26 +254,93 @@ def _style_set(font, bold_font, shaping):
 _SVG_TEXT_TAG_RE = re.compile(r"<text\b(?![^>]*\bfont-family=)")
 
 
-_RETRO_TSPAN_RE = re.compile(r'<tspan class="retro"[^>]*>([^<]*)</tspan>')
+# The light theme's chart colours, as the page shows them on a cream page
+# (ui_common.html sets the same values as --chart-* variables; keep the two
+# in step). The PDF is printed on white, so it takes these, not the navy set.
+CHART_LIGHT = {
+    "cell": "#fbf6ea", "centre": "#f3ead6", "rule": "#b89a52", "frame": "#8a6a12",
+    "asc": "#7a5c0f", "num": "#5f6385", "ink": "#2b2418",
+    "g-sun": "#9a4800", "g-moon": "#3d4470", "g-mars": "#b3261e", "g-mercury": "#17733d",
+    "g-jupiter": "#7d5a00", "g-venus": "#a32a68", "g-saturn": "#2c4a9e",
+    "g-rahu": "#5b3fa8", "g-ketu": "#86431a",
+}
+_CSS_VAR_RE = re.compile(r"var\(--chart-([\w-]+),\s*([^)]+)\)")
+# A planet with the page's raised retrograde letter: <text ...>Sa<tspan class="retro">R</tspan></text>
+_RETRO_TEXT_RE = re.compile(
+    r'<text y="(\d+)" x="(\d+)"([^>]*)>([^<]*)<tspan class="retro"[^>]*>([^<]*)</tspan></text>')
+_FILL_RE = re.compile(r"fill:\s*(#[0-9a-fA-F]{3,6})")
+# The raised mark's size - also how _place_retro_marks finds it again in the
+# drawing, as svglib keeps no classes: no other chart text is 11px.
+RETRO_MARK_SIZE = 11
+# Chart text this size or larger is a planet, a sign number or the caption.
+_CHART_BOLD_MIN = 13.5
 
 
-_CSS_VAR_RE = re.compile(r"var\(--[\w-]+,\s*([^)]+)\)")
+def _pdf_chart_svg(svg_markup, font=None):
+    """The page's chart, ready for svglib: its light-theme colours (svglib
+    reads no CSS variables), and the raised retrograde letter - a <tspan>,
+    which svglib cannot draw - as a small text of its own, seated after its
+    planet by _place_retro_marks once the drawing can measure the glyphs."""
+    svg = _CSS_VAR_RE.sub(lambda m: CHART_LIGHT.get(m.group(1), m.group(2)), svg_markup)
+
+    def split(m):
+        y, x, attrs, glyph, mark = m.groups()
+        fill = _FILL_RE.search(attrs)
+        mark_style = f"fill:{fill.group(1) if fill else '#2b2418'};font-size:{RETRO_MARK_SIZE}px;font-weight:700"
+        return (f'<text y="{y}" x="{x}"{attrs}>{glyph}</text>'
+                f'<text y="{int(y) - 8}" x="{x}" style="{mark_style}">{mark}</text>')
+    svg = _RETRO_TEXT_RE.sub(split, svg)
+    # The page's font list names faces ReportLab does not have, and svglib
+    # does not turn a weight into a bold face: name Helvetica-Bold outright.
+    # Tamil glyphs get the Tamil face later, in _shape_drawing_text, and are
+    # thickened by _embolden_drawing_text.
+    return re.sub(r"font-family: [^;]+;", "font-family: Helvetica-Bold;", svg)
 
 
-def _flatten_retro(svg_markup):
-    """The web chart raises the retrograde mark in a <tspan> (app.py,
-    _style_chart_svg); svglib draws no tspan, so write it back inline. Its
-    colours are CSS variables for the page's two themes; svglib reads no
-    CSS, so each takes its fallback - the navy chart the PDF always had."""
-    svg = _CSS_VAR_RE.sub(r"\1", _RETRO_TSPAN_RE.sub(r"(\1)", svg_markup))
-    # Written out as "(R)" the mark is three times as wide as the raised
-    # letter the page draws, so the planets step down to the size their
-    # ~54px seats hold with it.
-    return svg.replace(".planet { font-weight: 700; font-size: 21px;", ".planet { font-weight: 700; font-size: 15px;")
+def _drawing_strings(node):
+    """Every String in a drawing, in document order. svglib gives each
+    <text> a group of its own, all with the same flip, so their x values
+    can be compared directly."""
+    for item in getattr(node, "contents", ()):
+        if isinstance(item, String):
+            yield item
+        else:
+            yield from _drawing_strings(item)
+
+
+def _place_retro_marks(node, font=None):
+    """Seat each retrograde mark just after the planet before it."""
+    prev = None
+    for item in _drawing_strings(node):
+        if abs(item.fontSize - RETRO_MARK_SIZE) < 0.01 and prev is not None:
+            face = font if (font and _has_tamil(str(prev.text))) else "Helvetica-Bold"
+            try:
+                w = pdfmetrics.stringWidth(str(prev.text), face, prev.fontSize)
+            except Exception:
+                w = 0.6 * prev.fontSize * len(str(prev.text))
+            item.x = prev.x + w + 1
+        prev = item
+
+
+def _embolden_drawing_text(node):
+    """The Tamil face has one weight. A second pass a hair to the right
+    thickens the chart's letters the way the page's 700 weight does."""
+    contents = getattr(node, "contents", None)
+    if contents is None:
+        return
+    for idx in range(len(contents) - 1, -1, -1):
+        item = contents[idx]
+        if isinstance(item, String):
+            if item.fontSize >= _CHART_BOLD_MIN:
+                twin = copy.copy(item)
+                twin.x = item.x + 0.45
+                contents.insert(idx + 1, twin)
+        else:
+            _embolden_drawing_text(item)
 
 
 def _apply_svg_font(svg_markup, font):
-    return _SVG_TEXT_TAG_RE.sub(f'<text font-family="{font}"', _flatten_retro(svg_markup))
+    return _SVG_TEXT_TAG_RE.sub(f'<text font-family="{font}"', svg_markup)
 
 
 def _shape_drawing_text(node, font):
@@ -300,8 +368,10 @@ def _svg_drawing(svg_markup, max_width, max_height=None, font=None):
     if drawing is None or not drawing.width or not drawing.height:
         return None
 
+    _place_retro_marks(drawing, font)
     if font:
         _shape_drawing_text(drawing, font)
+        _embolden_drawing_text(drawing)
 
     scale = max_width / drawing.width
     if max_height:
@@ -394,7 +464,7 @@ def _charts_block(styles, charts, lang, font=None):
         svg = svgs.get(lang) or next(iter(svgs.values()), None)
         if svg is None:
             continue
-        svg = _flatten_retro(svg)
+        svg = _pdf_chart_svg(svg, font)
         if font:
             svg = _apply_svg_font(svg, font)
         drawing = _svg_drawing(svg, cell_width - 12, max_height=78 * mm, font=font)
