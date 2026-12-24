@@ -65,6 +65,7 @@ import jathagam
 import vargas
 import panchang
 import muhurtham
+import prediction
 import glossary
 import rasi_palan
 
@@ -850,6 +851,11 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "home.html"),
 _home_top, _home_rest = _home.split("<!-- HOME-BODY -->")
 _home_body, _home_always = _home_rest.split("<!-- HOME-ALWAYS -->")
 app.jinja_env.globals.update(home_hero=_home_top, home_body=_home_body, home_always=_home_always)
+
+# The prediction engine's panel (prediction_panel.html), drawn from the
+# reading's JSON at the top of the Marriage tab.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "prediction_panel.html"), encoding="utf-8") as _f:
+    app.jinja_env.globals["prediction_panel"] = _f.read()
 
 # The Dasha Clock overlay - nine Vimshottari levels running live. Same escape
 # hatch again: it is one slab of SVG/CSS/JS, and in its own file its template
@@ -3721,6 +3727,10 @@ PAGE_TEMPLATE = """
       </div><!-- /tab-pane gochar -->
 
       <div class="tab-pane" data-pane="marriage">
+      {% if prediction %}
+      <script type="application/json" id="predData">{{ prediction | tojson }}</script>
+      {{ prediction_panel | safe }}
+      {% endif %}
       <div class="section-title"><span data-i18n="section.marriage">3-7-11 Connection (Marriage)</span><a class="gl-help" href="/glossary#three_seven_eleven" target="_blank" rel="noopener" data-i18n-attr="title:gl.help;aria-label:gl.help" title="What does this mean?">?</a></div>
       <small class="hint" data-i18n="marriage.hint">
         For marriage timing, the Dasha, Bhukti and Antaram lords should each
@@ -6162,6 +6172,57 @@ def read_form(req):
     }
 
 
+# ---------------------------------------------------------------------------
+# The prediction engine's input (prediction.py is pure; this is the bridge)
+# ---------------------------------------------------------------------------
+
+_PRED_FULL_TO_CODE = {"Sun": "Sun", "Moon": "Mon", "Mars": "Mar", "Mercury": "Mer", "Jupiter": "Jup",
+                      "Venus": "Ven", "Saturn": "Sat", "Rahu": "Rahu", "Ketu": "Ketu"}
+
+
+def build_prediction_input(subject):
+    """The plain chart prediction.py reads: sign indices (rasi and navamsa),
+    and which grahas are combust or retrograde - the same facts the page's
+    tables show, read from the same functions."""
+    rasi = build_rashi_positions(subject)
+    d9 = build_varga_positions(subject, 9)
+    combust = {_PRED_FULL_TO_CODE[r["planet"]]: r["combust"]
+               for r in build_star_table(subject) if r["planet"] in _PRED_FULL_TO_CODE}
+    retro = {code: bool(getattr(subject, attr).get("retrograde")) for attr, code in PLAYGROUND_PLANET_CODE.items()}
+    retro.update(Rahu=True, Ketu=True)
+    return {
+        "signs": {code: prediction.SIGNS.index(sign) for code, sign in rasi.items()},
+        "d9": {_PRED_FULL_TO_CODE[name]: prediction.SIGNS.index(SIGN_NAME_FULL[abbr])
+               for name, abbr in d9.items() if name in _PRED_FULL_TO_CODE},
+        "combust": combust, "retro": retro,
+    }
+
+
+def build_prediction(subject, birth_dt, tz_name, dasha_table, category="marriage"):
+    """prediction.predict() for one chart: its bhuktis exactly as the
+    page's dasha table gives them, and Guru's and Sani's rasi month by month
+    across the ages the engine looks at."""
+    from datetime import datetime as _dt, timedelta
+    from zoneinfo import ZoneInfo
+
+    periods = []
+    for row in dasha_table:
+        for p in build_antardashas(row["lord"], _dt.strptime(row["start"], "%Y-%m-%d"), row["years_exact"]):
+            periods.append({"maha": _PRED_FULL_TO_CODE[p["maha"]], "antar": _PRED_FULL_TO_CODE[p["antar"]],
+                            "start": p["start"].strftime("%Y-%m-%d"), "end": p["end"].strftime("%Y-%m-%d")})
+
+    lo, hi = prediction.WINDOW_AGES
+    first = birth_dt.replace(tzinfo=ZoneInfo(tz_name)).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    first = first.replace(year=first.year + lo - 1)
+    months = (hi - lo + 2) * 12
+    frames = _sky_frames(first, 30.4375 * 1440, months)
+    gochar = [((first + timedelta(days=30.4375 * i)).strftime("%Y-%m-%d"),
+               int(f["Jupiter"][0] // 30), int(f["Saturn"][0] // 30))
+              for i, f in enumerate(frames)]
+    return prediction.predict(build_prediction_input(subject), category, periods, gochar,
+                              birth_dt.strftime("%Y-%m-%d"), _dt.now().strftime("%Y-%m-%d"))
+
+
 def build_chart_context(form):
     """Everything the results page (and the PDF export) needs for one chart.
 
@@ -6251,6 +6312,7 @@ def build_chart_context(form):
         "natal_positions_json": json.dumps(build_rashi_positions(subject)),
         "dasha_clock_json": json.dumps(dasha_clock_seed(subject)),
         "sade_sati": build_sade_sati(subject, form["tz"]),
+        "prediction": build_prediction(subject, birth_dt, form["tz"], dasha_table),
     }
 
 
@@ -6277,7 +6339,7 @@ def generate():
             natal_positions_json=ctx["natal_positions_json"],
             strength_panel=STRENGTH_PANEL_HTML,
             dasha_clock_json=ctx["dasha_clock_json"], dasha_clock=DASHA_CLOCK_HTML,
-            sade_sati=ctx["sade_sati"],
+            sade_sati=ctx["sade_sati"], prediction=ctx["prediction"],
         )
 
     except Exception as e:

@@ -1,0 +1,519 @@
+"""The prediction engine: what a chart promises, and when.
+
+Two kinds of reading, kept apart on purpose:
+
+* KARAKAM works all life. The karaka graha of a matter (Sukran for marriage)
+  is judged on its own condition - its strength (sthana bala, dig bala, where
+  it sits from lagna and from Chandra) and its subathuvam (the subha and papa
+  grahas that join or aspect it, and its navamsa sign). That says how good
+  the matter is, whatever dasha is running.
+* ATHIPATHIYAM works only in dashas. The lords of the matter's houses (the
+  7th for marriage, with the 2nd and 11th behind it), counted from lagna and
+  from Chandra, bring it about when their dasha or bhukti runs - more surely
+  when Guru's gochar falls on the house too.
+
+Pure: no ephemeris here. app.build_prediction_input() turns a chart into the
+plain data this module reads, and passes the gochar of Guru and Sani in.
+
+The scoring of a graha (subha / papa, sthana, neecha bhanga, dig bala, the
+Moon's light) is chart_playground.html's, ported line for line in its short
+codes, so the engine and the Play with Chart page always agree. Everything
+this module adds of its own - the navamsa subathuvam, the categories, the
+verdict thresholds, the window weights - is a table at the top: change a
+tradition there, not in the logic.
+
+Every finding carries its reasons as {key, tone, terms, params}, the same
+shape as muhurtham.py's, so the page writes them in either language.
+"""
+
+SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
+         "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"]
+GRAHAS = ["Sun", "Mon", "Mar", "Mer", "Jup", "Ven", "Sat", "Rahu", "Ketu"]
+FULL = {"Sun": "Sun", "Mon": "Moon", "Mar": "Mars", "Mer": "Mercury", "Jup": "Jupiter",
+        "Ven": "Venus", "Sat": "Saturn", "Rahu": "Rahu", "Ketu": "Ketu"}
+
+# ---------------------------------------------------------------------------
+# The playground's tables (chart_playground.html, grep STANA BALA TABLES)
+# ---------------------------------------------------------------------------
+EXALTATION = {"Sun": "Aries", "Mon": "Taurus", "Mar": "Capricorn", "Jup": "Cancer", "Sat": "Libra",
+              "Ven": "Pisces", "Mer": "Virgo", "Rahu": "Gemini", "Ketu": "Sagittarius"}
+DEBILITATION = {"Sun": "Libra", "Mon": "Scorpio", "Mar": "Cancer", "Jup": "Capricorn", "Sat": "Aries",
+                "Ven": "Virgo", "Mer": "Pisces", "Rahu": "Sagittarius", "Ketu": "Gemini"}
+MOOLA_TRIKONA = {"Sun": "Leo", "Mon": "Taurus", "Mar": "Aries", "Jup": "Sagittarius",
+                 "Sat": "Aquarius", "Ven": "Libra", "Mer": "Virgo"}
+OWN_SIGN = {"Sun": ["Leo"], "Mon": ["Cancer"], "Mar": ["Aries", "Scorpio"], "Jup": ["Sagittarius", "Pisces"],
+            "Sat": ["Capricorn", "Aquarius"], "Ven": ["Taurus", "Libra"], "Mer": ["Gemini", "Virgo"],
+            "Rahu": ["Gemini"], "Ketu": ["Sagittarius"]}
+FRIENDS = {
+    "Sun": {"friends": ["Mon", "Mar", "Jup"], "enemies": ["Ven", "Sat"]},
+    "Mon": {"friends": ["Sun", "Mer"], "enemies": []},
+    "Mar": {"friends": ["Sun", "Mon", "Jup"], "enemies": ["Mer"]},
+    "Jup": {"friends": ["Sun", "Mon", "Mar"], "enemies": ["Mer", "Ven"]},
+    "Sat": {"friends": ["Mer", "Ven"], "enemies": ["Sun", "Mon", "Mar"]},
+    "Ven": {"friends": ["Mer", "Sat"], "enemies": ["Sun", "Mon"]},
+    "Mer": {"friends": ["Sun", "Ven"], "enemies": ["Mon"]},
+}
+SIGN_LORD = {"Aries": "Mar", "Taurus": "Ven", "Gemini": "Mer", "Cancer": "Mon", "Leo": "Sun",
+             "Virgo": "Mer", "Libra": "Ven", "Scorpio": "Mar", "Sagittarius": "Jup",
+             "Capricorn": "Sat", "Aquarius": "Sat", "Pisces": "Jup"}
+DIG_BALA_HOUSE = {"Mon": 4, "Ven": 4, "Jup": 1, "Mer": 1, "Sat": 7, "Mar": 10, "Sun": 10}
+PLANET_GOOD_MULT = {"Jup": 1.0, "Ven": 0.8, "Mer": 0.7}
+PLANET_BAD_MULT = {"Sat": 0.70, "Mar": 0.60, "Rahu": 0.80, "Ketu": 0.30}
+MOON_KENDRA_OFFSETS = [1, 4, 7, 10]
+MOON_KENDRA_BENEFICIARIES = ["Mer", "Ven", "Sun", "Jup"]
+MOON_KENDRA_POINTS = 30
+
+# ---------------------------------------------------------------------------
+# This engine's own tables
+# ---------------------------------------------------------------------------
+
+# Navamsa (D9) adds to a graha's SUBATHUVAM only, never to its strength.
+# Good signs, best first: Dhanus, Meenam, Thulam, Rishabam, Kanni, Mithunam,
+# Kadagam (as good as Chandra is bright), Simmam. Bad signs, mildest first:
+# Mesham, Viruchigam, Makaram, Kumbam. The points are on the same scale as
+# an aspect's (Guru's is 100), so a graha in Dhanus navamsa gains most of
+# what Guru's own aspect would give.
+D9_SUBATHUVAM = {
+    "Sagittarius": 80, "Pisces": 70, "Libra": 60, "Taurus": 50,
+    "Virgo": 40, "Gemini": 30, "Cancer": "moon", "Leo": 10,
+    "Aries": -20, "Scorpio": -40, "Capricorn": -60, "Aquarius": -80,
+}
+D9_CANCER_FULL = 25          # Kadagam with a full Chandra; scaled down to 0 at amavasai
+
+# A matter: its karaka grahas (judged for life) and its houses (whose lords
+# bring it about in their dashas), each with a weight. Counted from lagna
+# and from Chandra.
+CATEGORIES = {
+    "marriage": {"karaka": ["Ven"], "houses": {7: 3, 2: 1, 11: 1}},
+}
+FRAMES = {"lagna": 1.0, "moon": 0.75}    # Chandra lagna counts, a little less
+
+# Verdict thresholds.
+STRENGTH_GOOD = 60          # sthana: own sign and above
+STRENGTH_WEAK = 20          # sthana: enemy's sign and below (neecha bhanga lifts to 35)
+SUBATHUVAM_GOOD = 50
+SUBATHUVAM_BAD = -50
+KENDRA_KONA = {1, 4, 5, 7, 9, 10}
+DUSTHANA = {6, 8, 12}
+
+# Dasha windows: the ages to look at, and how much the dasha lord counts
+# against the bhukti lord (the bhukti decides the event within a dasha).
+# Guru's gochar on the house counts half a point - counted from lagna and
+# Chandra with all three of his aspects, it touches about two months in
+# three, so on its own it says little; Guru and Sani on the same house
+# (the double transit) says more.
+WINDOW_AGES = (18, 50)
+MAHA_WEIGHT = 0.5
+GURU_GOCHAR = 0.5
+DOUBLE_GOCHAR = 1.0
+STRONG_WINDOW = 4.5
+MODERATE_WINDOW = 2.5
+
+
+def _reason(key, tone, terms=None, **params):
+    return {"key": key, "tone": tone, "terms": terms or {}, "params": params}
+
+
+def _signed(n):
+    """+80 / −40 / 0, with a true minus sign, for reading aloud in either language."""
+    return f"+{n}" if n > 0 else f"\u2212{-n}" if n < 0 else "0"
+
+
+def _si(sign):
+    return SIGNS.index(sign)
+
+
+def _house(si, from_si):
+    return (si - from_si) % 12 + 1
+
+
+# ---------------------------------------------------------------------------
+# The playground's scoring, ported
+# ---------------------------------------------------------------------------
+
+def moon_brightness(moon_si, sun_si):
+    dist = (moon_si - sun_si) % 12 + 1
+    if dist == 1:
+        return 0.0
+    if dist == 7:
+        return 1.0
+    if 2 <= dist <= 6:
+        return (dist - 1) / 6
+    return (13 - dist) / 6
+
+
+def moon_bad_factor(moon_si, sun_si):
+    dist = (moon_si - sun_si) % 12 + 1
+    if dist == 1:
+        return 1.0
+    if dist in (2, 12):
+        return 0.35
+    return 0.0
+
+
+def moon_planet_good_mult(moon_si, sun_si):
+    dist = (moon_si - sun_si) % 12 + 1
+    if dist == 7:
+        return 1.8
+    if dist in (6, 8):
+        return 1.2
+    return moon_brightness(moon_si, sun_si)
+
+
+def aspect_offsets(code, si, sun_si):
+    if code in ("Rahu", "Ketu"):
+        return [1]
+    if code == "Mon":
+        if moon_brightness(si, sun_si) <= 0:
+            return [1]
+        if (si - sun_si) % 12 + 1 in (6, 7, 8):
+            return [1, 6, 7, 8]
+        return [1, 7]
+    if code == "Sat":
+        return [1, 3, 7, 10]
+    if code == "Jup":
+        return [1, 5, 7, 9]
+    if code == "Mar":
+        return [1, 4, 7, 8]
+    return [1, 7]
+
+
+def reach(code, si, sun_si):
+    """The signs a graha joins (offset 1) or aspects."""
+    return [(si + off - 1) % 12 for off in aspect_offsets(code, si, sun_si)]
+
+
+def sthana_bala(code, sign):
+    """(score, label) - the playground's getStanaBala."""
+    if sign == EXALTATION.get(code):
+        return 100, "Exaltation"
+    if sign == DEBILITATION.get(code):
+        return 0, "Debilitation"
+    if MOOLA_TRIKONA.get(code) == sign:
+        return 80, "Moola Trikona"
+    if sign in OWN_SIGN.get(code, []):
+        return 60, "Own Sign"
+    if code in ("Rahu", "Ketu") or code not in FRIENDS:
+        return 30, "Neutral"
+    lord = SIGN_LORD[sign]
+    if {code, lord} == {"Jup", "Sat"}:
+        return 30, "Neutral (Jup/Sat)"
+    if lord in FRIENDS[code]["friends"]:
+        return 40, "Friend's House"
+    if lord in FRIENDS[code]["enemies"]:
+        return 20, "Enemy House"
+    return 30, "Neutral"
+
+
+def neecha_bhanga(code, si, sign_to_grahas):
+    deb = DEBILITATION.get(code)
+    if not deb or si != _si(deb):
+        return False
+    deb_lord = SIGN_LORD[deb]
+    for s, grahas in sign_to_grahas.items():
+        if deb_lord in grahas and _house(s, si) in (1, 4, 7, 10):
+            return True
+    return SIGN_LORD[EXALTATION[code]] in sign_to_grahas.get(si, [])
+
+
+def dig_bala(code, si, asc_si):
+    best = DIG_BALA_HOUSE.get(code)
+    if not best:
+        return 0
+    h = _house(si, asc_si)
+    dist = min(abs(h - best), 12 - abs(h - best))
+    return round((1 - dist / 6) * 100)
+
+
+def subha_papa(signs):
+    """{code: {goodness, badness, sources}} - the playground's
+    computePlanetScores. `sources` names each contribution, for reasons:
+    (src, "subha"|"papa", points, "conj"|"aspect", mitigated)."""
+    sun_si, moon_si = signs["Sun"], signs["Mon"]
+    bright = moon_brightness(moon_si, sun_si)
+    bad_factor = moon_bad_factor(moon_si, sun_si)
+    sign_to = {i: [] for i in range(12)}
+    for code in GRAHAS:
+        sign_to[signs[code]].append(code)
+    kendra_pts = round(MOON_KENDRA_POINTS * bright)
+    kendra_signs = {(moon_si + off - 1) % 12 for off in MOON_KENDRA_OFFSETS}
+
+    def other_malefic_on(target_si, exclude):
+        for src in ("Sat", "Mar", "Rahu", "Mon"):
+            if src in exclude or (src == "Mon" and bad_factor <= 0):
+                continue
+            if target_si in reach(src, signs[src], sun_si):
+                return True
+        return False
+
+    scores = {}
+    for target in GRAHAS:
+        t_si = signs[target]
+        s = scores[target] = {"goodness": 0.0, "badness": 0.0, "sources": []}
+        for src in GRAHAS:
+            if src == target:
+                continue
+            src_si = signs[src]
+            if t_si not in reach(src, src_si, sun_si):
+                continue
+            conj = src_si == t_si
+            how = "conj" if conj else "aspect"
+            if src == "Mar" and target == "Jup" and not conj:
+                continue          # Sevvai cannot harm Guru by aspect
+            if src == "Mar" and target == "Mon" and bright > 0.5:
+                continue          # nor a bright Chandra at all
+            if src in PLANET_GOOD_MULT:
+                pts = 100 * PLANET_GOOD_MULT[src]
+                s["goodness"] += pts
+                s["sources"].append((src, "subha", pts, how, False))
+            if src == "Mon" and bright > 0:
+                pts = 100 * moon_planet_good_mult(moon_si, sun_si)
+                s["goodness"] += pts
+                s["sources"].append((src, "subha", pts, how, False))
+            if src in ("Sat", "Mar"):
+                pts = 100 if src == "Sat" else 75
+                mitigated = "Ketu" in sign_to[src_si] and not other_malefic_on(src_si, ["Ketu", src])
+                if mitigated:
+                    pts = round(pts * 0.4)          # Ketu with them, and nothing else on them
+                s["badness"] += pts
+                s["sources"].append((src, "papa", pts, how, mitigated))
+            if src == "Rahu" and conj:
+                pts = 80 * PLANET_BAD_MULT["Rahu"]
+                s["badness"] += pts
+                s["sources"].append((src, "papa", pts, how, False))
+            if src == "Sun" and conj:
+                s["badness"] += 50
+                s["sources"].append((src, "papa", 50, how, False))
+            if src == "Ketu" and conj:
+                pts = 40 * PLANET_BAD_MULT["Ketu"]
+                s["badness"] += pts
+                s["sources"].append((src, "papa", pts, how, False))
+            if src == "Mon" and bad_factor > 0 and conj:
+                pts = 100 * bad_factor
+                s["badness"] += pts
+                s["sources"].append((src, "papa", pts, how, False))
+        if target == "Mon" and bright > 0:
+            s["goodness"] += 100 * moon_planet_good_mult(moon_si, sun_si)
+        if target == "Mon" and bad_factor > 0:
+            s["badness"] += 100 * bad_factor
+        if kendra_pts > 0 and target in MOON_KENDRA_BENEFICIARIES and t_si in kendra_signs:
+            s["goodness"] += kendra_pts
+            s["sources"].insert(0, ("Mon", "subha", kendra_pts, "kendra", False))
+    for s in scores.values():
+        s["wellness"] = s["goodness"] - s["badness"]
+    return scores
+
+
+# ---------------------------------------------------------------------------
+# This engine's own judgements
+# ---------------------------------------------------------------------------
+
+def d9_points(sign, bright):
+    pts = D9_SUBATHUVAM[sign]
+    if pts == "moon":
+        return round(D9_CANCER_FULL * bright)
+    return pts
+
+
+def graha_profiles(chart):
+    """Everything known about each graha: where it is, how strong, how
+    subha. `chart` is app.build_prediction_input()'s dict."""
+    signs, d9 = chart["signs"], chart["d9"]
+    asc_si, moon_si, sun_si = signs["Asc"], signs["Mon"], signs["Sun"]
+    bright = moon_brightness(moon_si, sun_si)
+    sign_to = {i: [] for i in range(12)}
+    for code in GRAHAS:
+        sign_to[signs[code]].append(code)
+    sp = subha_papa(signs)
+    out = {}
+    for code in GRAHAS:
+        si = signs[code]
+        score, label = sthana_bala(code, SIGNS[si])
+        nb = score == 0 and neecha_bhanga(code, si, sign_to)
+        if nb:
+            score, label = 35, "Debilitation (Neecha Bhanga)"
+        d9_sign = SIGNS[d9[code]]
+        d9_pts = d9_points(d9_sign, bright)
+        out[code] = {
+            "graha": code, "sign": SIGNS[si], "si": si,
+            "house_lagna": _house(si, asc_si), "house_moon": _house(si, moon_si),
+            "sthana": score, "sthana_label": label, "neecha_bhanga": nb,
+            "dig": dig_bala(code, si, asc_si),
+            "goodness": round(sp[code]["goodness"]), "badness": round(sp[code]["badness"]),
+            "sources": sp[code]["sources"],
+            "d9_sign": d9_sign, "d9_points": d9_pts,
+            "subathuvam": round(sp[code]["wellness"] + d9_pts),
+            "combust": bool(chart["combust"].get(code)), "retro": bool(chart["retro"].get(code)),
+        }
+    return out
+
+
+def _strength_tone(p):
+    if p["sthana"] >= STRENGTH_GOOD:
+        return "good"
+    if p["sthana"] <= STRENGTH_WEAK:
+        return "bad"
+    return "info"
+
+
+def _subathuvam_tone(p):
+    if p["subathuvam"] >= SUBATHUVAM_GOOD:
+        return "good"
+    if p["subathuvam"] <= SUBATHUVAM_BAD:
+        return "bad"
+    return "info"
+
+
+def _house_tone(h):
+    return "good" if h in KENDRA_KONA else "bad" if h in DUSTHANA else "info"
+
+
+def _graha_reasons(p):
+    """Why a graha reads as it does: strength first, then subathuvam."""
+    g = {"graha": ["planet", FULL[p["graha"]]]}
+    rs = [
+        _reason("pr.r.sthana", _strength_tone(p), dict(g, sign=["sign", p["sign"]],
+                label=["stana_label", p["sthana_label"]])),
+        _reason("pr.r.house_lagna", _house_tone(p["house_lagna"]), n=p["house_lagna"]),
+        _reason("pr.r.house_moon", _house_tone(p["house_moon"]), n=p["house_moon"]),
+    ]
+    if p["combust"]:
+        rs.append(_reason("pr.r.combust", "bad"))
+    if p["retro"]:
+        rs.append(_reason("pr.r.retro", "info"))
+    for src, kind, pts, how, mitigated in p["sources"]:
+        key = {("subha", "conj"): "pr.r.subha_conj", ("subha", "aspect"): "pr.r.subha_aspect",
+               ("subha", "kendra"): "pr.r.moon_kendra", ("papa", "conj"): "pr.r.papa_conj",
+               ("papa", "aspect"): "pr.r.papa_aspect"}[(kind, how)]
+        if mitigated:
+            key = "pr.r.papa_ketu"
+        rs.append(_reason(key, "good" if kind == "subha" else "bad",
+                          {"src": ["planet", FULL[src]]}, pts=round(pts)))
+    d9_key = "pr.r.d9_cancer" if p["d9_sign"] == "Cancer" else "pr.r.d9"
+    rs.append(_reason(d9_key, "good" if p["d9_points"] > 0 else "bad" if p["d9_points"] < 0 else "info",
+                      {"sign": ["sign", p["d9_sign"]]}, pts=_signed(p["d9_points"])))
+    return rs
+
+
+def _verdict(p):
+    s, b = _strength_tone(p), _subathuvam_tone(p)
+    weak_seat = p["house_lagna"] in DUSTHANA or p["combust"]
+    if b == "good" and s != "bad" and not weak_seat:
+        return "good"
+    if b == "bad" and (s == "bad" or weak_seat):
+        return "weak"
+    return "mixed"
+
+
+def karakam(profiles, category):
+    out = []
+    for code in CATEGORIES[category]["karaka"]:
+        p = profiles[code]
+        out.append({"graha": FULL[code], "verdict": _verdict(p),
+                    "strength": p["sthana"], "strength_tone": _strength_tone(p),
+                    "subathuvam": p["subathuvam"], "subathuvam_tone": _subathuvam_tone(p),
+                    "dig": p["dig"], "reasons": _graha_reasons(p)})
+    return out
+
+
+def bhava(chart, profiles, house, frame):
+    """A house, counted from lagna or from Chandra: its sign and lord, who
+    sits in it, and who aspects it (subha or papa)."""
+    signs = chart["signs"]
+    base = signs["Asc"] if frame == "lagna" else signs["Mon"]
+    si = (base + house - 1) % 12
+    lord = SIGN_LORD[SIGNS[si]]
+    bright = moon_brightness(signs["Mon"], signs["Sun"])
+    occupants, subha, papa = [], [], []
+    for code in GRAHAS:
+        if signs[code] == si:
+            occupants.append(FULL[code])
+        elif si in reach(code, signs[code], signs["Sun"]):
+            if code in ("Jup", "Ven", "Mer") or (code == "Mon" and bright > 0):
+                subha.append(FULL[code])
+            elif code in ("Sat", "Mar"):
+                papa.append(FULL[code])
+    lp = profiles[lord]
+    return {"house": house, "frame": frame, "sign": SIGNS[si], "lord": FULL[lord],
+            "lord_verdict": _verdict(lp), "lord_house": _house(lp["si"], base),
+            "occupants": occupants, "subha": subha, "papa": papa}
+
+
+def _roles(chart, category):
+    """{code: [(house, frame, weight)]} - which grahas own the matter's
+    houses, from lagna and from Chandra."""
+    signs = chart["signs"]
+    roles = {}
+    for frame, fw in FRAMES.items():
+        base = signs["Asc"] if frame == "lagna" else signs["Mon"]
+        for house, hw in CATEGORIES[category]["houses"].items():
+            lord = SIGN_LORD[SIGNS[(base + house - 1) % 12]]
+            roles.setdefault(lord, []).append((house, frame, hw * fw))
+    return roles
+
+
+def _gochar_support(chart, category, start, end, gochar):
+    """The first month inside [start, end) when Guru joins or aspects the
+    main house (from lagna or Chandra), and the first when Sani does too."""
+    signs = chart["signs"]
+    main = max(CATEGORIES[category]["houses"], key=CATEGORIES[category]["houses"].get)
+    targets = {(signs["Asc"] + main - 1) % 12, (signs["Mon"] + main - 1) % 12}
+    guru = double = None
+    for month, jup_si, sat_si in gochar:
+        if month < start or month >= end:
+            continue
+        by_guru = targets & {(jup_si + o - 1) % 12 for o in (1, 5, 7, 9)}
+        by_sani = targets & {(sat_si + o - 1) % 12 for o in (1, 3, 7, 10)}
+        if by_guru and guru is None:
+            guru = month
+        # The double transit: Guru and Sani on the same house, not one each.
+        if by_guru & by_sani and double is None:
+            double = month
+        if guru and double:
+            break
+    return guru, double
+
+
+def athipathiyam(chart, profiles, category, periods, gochar, birth, today):
+    """Dasha windows: every bhukti in WINDOW_AGES whose bhukti lord (or,
+    counting less, dasha lord) owns one of the matter's houses."""
+    roles = _roles(chart, category)
+    lo, hi = (f"{int(birth[:4]) + a:04d}{birth[4:]}" for a in WINDOW_AGES)
+    windows = []
+    for per in periods:
+        if per["end"] <= lo or per["start"] >= hi:
+            continue
+        maha, antar = per["maha"], per["antar"]
+        w = sum(r[2] for r in roles.get(antar, [])) + MAHA_WEIGHT * sum(r[2] for r in roles.get(maha, []))
+        if not roles.get(antar) and not roles.get(maha):
+            continue
+        guru, double = _gochar_support(chart, category, per["start"], per["end"], gochar)
+        w += (GURU_GOCHAR if guru else 0) + (DOUBLE_GOCHAR if double else 0)
+        lord = antar if roles.get(antar) else maha
+        windows.append({
+            "maha": FULL[maha], "antar": FULL[antar], "start": per["start"], "end": per["end"],
+            "score": round(w, 2),
+            "strength": "strong" if w >= STRONG_WINDOW else "moderate" if w >= MODERATE_WINDOW else "mild",
+            "when": "past" if per["end"] <= today else "now" if per["start"] <= today else "future",
+            "roles": [{"graha": FULL[g], "house": h, "frame": f}
+                      for g in dict.fromkeys((antar, maha)) for h, f, _ in roles.get(g, [])],
+            "lord_verdict": _verdict(profiles[lord]),
+            "guru_from": guru, "double_from": double,
+        })
+    return windows
+
+
+def predict(chart, category, periods, gochar, birth, today):
+    """The whole reading of one matter. `periods` are the bhuktis
+    ({maha, antar, start, end}, ISO dates, codes), `gochar` is
+    [(month ISO, Guru sign index, Sani sign index)], `birth` and `today`
+    ISO dates."""
+    profiles = graha_profiles(chart)
+    main = max(CATEGORIES[category]["houses"], key=CATEGORIES[category]["houses"].get)
+    return {
+        "category": category,
+        "karakam": karakam(profiles, category),
+        "bhava": [bhava(chart, profiles, main, f) for f in FRAMES],
+        "windows": athipathiyam(chart, profiles, category, periods, gochar, birth, today),
+        "ages": list(WINDOW_AGES),
+    }
