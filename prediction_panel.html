@@ -1,0 +1,165 @@
+<!-- The prediction engine's reading of one matter (prediction.py), at the
+     top of the results page's Marriage tab. The data arrives as JSON in
+     #predData; every word is drawn from I18N here, and redrawn on a language
+     switch. A file of its own, injected with | safe, so the template's
+     Python/Jinja escaping never reaches it. -->
+<style>
+  .pr { display: flex; flex-direction: column; gap: 16px; margin: 6px 0 26px; }
+  .pr-intro { margin: 0; color: var(--muted); font-size: 0.95rem; line-height: 1.55; }
+  .pr-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 18px; }
+  .pr-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pr-h { margin: 0; font-family: 'Cinzel', serif; font-size: 1.05rem; color: var(--gold); letter-spacing: 0.04em; }
+  .pr-sub { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+  .pr-verdict { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 0.92rem; white-space: nowrap; }
+  .pr-verdict.good { background: rgba(70,200,120,0.15); color: #7ee2a8; }
+  .pr-verdict.mixed { background: rgba(232,170,60,0.15); color: #f2c46d; }
+  .pr-verdict.weak { background: rgba(240,110,90,0.15); color: #ff9c88; }
+  html[data-theme="light"] .pr-verdict.good { color: #1e6b3e; background: rgba(30,120,70,0.1); }
+  html[data-theme="light"] .pr-verdict.mixed { color: #7a4a00; background: rgba(200,130,20,0.13); }
+  html[data-theme="light"] .pr-verdict.weak { color: #9c2a10; background: rgba(190,40,20,0.1); }
+
+  .pr-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .pr-meter { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .pr-meter dt { margin: 0 0 4px; font-size: 0.8rem; color: var(--muted); }
+  .pr-meter dd { margin: 0; font-size: 1.25rem; font-weight: 700; }
+  .pr-meter dd small { display: block; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+  .t-good { color: #7ee2a8; } .t-bad { color: #ff9c88; } .t-info { color: var(--text); }
+  html[data-theme="light"] .t-good { color: #1e6b3e; } html[data-theme="light"] .t-bad { color: #9c2a10; }
+
+  .pr-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .pr-reasons li { display: flex; gap: 10px; align-items: baseline; line-height: 1.45; font-size: 0.95rem; }
+  .pr-mark { flex: none; width: 18px; text-align: center; font-weight: 700; }
+
+  .pr-bhava { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (min-width: 620px) { .pr-bhava { grid-template-columns: 1fr 1fr; } }
+  .pr-frame { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .pr-frame h4 { margin: 0 0 8px; font-size: 0.95rem; color: var(--gold); }
+  .pr-frame dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.93rem; }
+  .pr-frame dt { color: var(--muted); }
+  .pr-frame dd { margin: 0; }
+
+  .pr-windows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .pr-win { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .pr-win.now { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+  .pr-win.past { opacity: 0.72; }
+  .pr-win-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+  .pr-dates { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .pr-db { color: var(--muted); font-size: 0.93rem; }
+  .pr-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pr-badge { padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; border: 1px solid var(--border); }
+  .pr-badge.strong { background: rgba(212,175,55,0.18); color: var(--gold); border-color: transparent; }
+  .pr-badge.now { background: var(--gold); color: #1c1710; border-color: transparent; }
+  .pr-win ul { margin: 8px 0 0; padding-left: 18px; font-size: 0.9rem; line-height: 1.5; }
+  .pr-more { margin-top: 6px; align-self: flex-start; min-height: 40px; padding: 0 14px; border-radius: 999px;
+             border: 1px solid var(--border); background: transparent; color: var(--gold); font-weight: 600; cursor: pointer; }
+  .pr-method { margin: 0; font-size: 0.88rem; color: var(--muted); line-height: 1.55; }
+</style>
+
+<div class="pr" id="prPanel" aria-live="polite"></div>
+
+<script>
+(function () {
+  var host = document.getElementById("prPanel");
+  var dataEl = document.getElementById("predData");
+  if (!host || !dataEl) return;
+  var data = JSON.parse(dataEl.textContent);
+  var showPast = false;
+
+  function t(k, p) { return I18N.t(k, p); }
+  function term(kind, key) { return I18N.term(kind, key); }
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+  }
+  function reasonText(r) {
+    var p = Object.assign({}, r.params);
+    Object.keys(r.terms || {}).forEach(function (k) { p[k] = term(r.terms[k][0], r.terms[k][1]); });
+    return t(r.key, p);
+  }
+  function mark(tone) {
+    return '<span class="pr-mark t-' + tone + '" aria-hidden="true">' + (tone === "good" ? "&#10003;" : tone === "bad" ? "!" : "&middot;") + "</span>";
+  }
+  function month(iso) {
+    var d = new Date(iso + "T12:00:00Z");
+    try {
+      return d.toLocaleDateString(I18N.lang === "ta" ? "ta-IN" : "en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+    } catch (e) { return iso.slice(0, 7); }
+  }
+  function graha(name) { return term("planet", name); }
+  function list(names) { return names.length ? names.map(graha).join(", ") : t("pr.none"); }
+
+  function karakamCard(k) {
+    var reasons = k.reasons.map(function (r) { return "<li>" + mark(r.tone) + "<span>" + esc(reasonText(r)) + "</span></li>"; }).join("");
+    return '<section class="pr-card">' +
+      '<div class="pr-head"><div><h3 class="pr-h">' + esc(t("pr.karakam")) + "</h3>" +
+      '<p class="pr-sub">' + esc(t("pr.karaka_of", { graha: graha(k.graha) })) + "</p></div>" +
+      '<span class="pr-verdict ' + k.verdict + '">' + esc(t("pr.v." + k.verdict)) + "</span></div>" +
+      '<dl class="pr-meters">' +
+        '<div class="pr-meter"><dt>' + esc(t("pr.strength")) + '</dt><dd class="t-' + k.strength_tone + '">' + k.strength +
+          "<small>" + esc(t("pr.dig", { n: k.dig })) + "</small></dd></div>" +
+        '<div class="pr-meter"><dt>' + esc(t("pr.subathuvam")) + '</dt><dd class="t-' + k.subathuvam_tone + '">' +
+          (k.subathuvam > 0 ? "+" : k.subathuvam < 0 ? "\u2212" : "") + Math.abs(k.subathuvam) + "</dd></div>" +
+      "</dl>" +
+      '<ul class="pr-reasons">' + reasons + "</ul></section>";
+  }
+
+  function bhavaCard(bs) {
+    var frames = bs.map(function (b) {
+      return '<div class="pr-frame"><h4>' + esc(t(b.frame === "lagna" ? "pr.from_lagna" : "pr.from_moon")) + "</h4><dl>" +
+        "<dt>" + esc(t("pr.b.sign")) + "</dt><dd>" + esc(term("sign", b.sign)) + "</dd>" +
+        "<dt>" + esc(t("pr.b.lord")) + "</dt><dd>" + esc(t("pr.b.lord_in", { lord: graha(b.lord), n: b.lord_house })) +
+          ' <span class="t-' + (b.lord_verdict === "good" ? "good" : b.lord_verdict === "weak" ? "bad" : "info") + '">(' +
+          esc(t("pr.v." + b.lord_verdict)) + ")</span></dd>" +
+        "<dt>" + esc(t("pr.b.occupants")) + "</dt><dd>" + esc(list(b.occupants)) + "</dd>" +
+        "<dt>" + esc(t("pr.b.subha")) + '</dt><dd class="' + (b.subha.length ? "t-good" : "") + '">' + esc(list(b.subha)) + "</dd>" +
+        "<dt>" + esc(t("pr.b.papa")) + '</dt><dd class="' + (b.papa.length ? "t-bad" : "") + '">' + esc(list(b.papa)) + "</dd>" +
+        "</dl></div>";
+    }).join("");
+    return '<section class="pr-card"><div class="pr-head"><h3 class="pr-h">' + esc(t("pr.bhava")) + "</h3></div>" +
+      '<div class="pr-bhava">' + frames + "</div></section>";
+  }
+
+  function windowItem(w) {
+    var lines = w.roles.map(function (r) {
+      return "<li>" + esc(t(r.frame === "lagna" ? "pr.role.lagna" : "pr.role.moon", { graha: graha(r.graha), n: r.house })) + "</li>";
+    });
+    if (w.double_from) lines.push('<li class="t-good">' + esc(t("pr.w.double", { date: month(w.double_from) })) + "</li>");
+    else if (w.guru_from) lines.push('<li class="t-good">' + esc(t("pr.w.guru", { date: month(w.guru_from) })) + "</li>");
+    lines.push('<li class="t-' + (w.lord_verdict === "good" ? "good" : w.lord_verdict === "weak" ? "bad" : "info") + '">' +
+      esc(t("pr.w.lord_" + w.lord_verdict)) + "</li>");
+    var badges = '<span class="pr-badge ' + (w.strength === "strong" ? "strong" : "") + '">' + esc(t("pr.w." + w.strength)) + "</span>";
+    if (w.when === "now") badges += '<span class="pr-badge now">' + esc(t("pr.w.now")) + "</span>";
+    return '<li class="pr-win ' + w.when + '"><div class="pr-win-top"><div>' +
+      '<div class="pr-dates">' + esc(month(w.start)) + " \u2192 " + esc(month(w.end)) + "</div>" +
+      '<div class="pr-db">' + esc(t("pr.w.dasa_bhukti", { maha: graha(w.maha), antar: graha(w.antar) })) + "</div></div>" +
+      '<div class="pr-badges">' + badges + "</div></div><ul>" + lines.join("") + "</ul></li>";
+  }
+
+  function windowsCard(ws) {
+    var past = ws.filter(function (w) { return w.when === "past"; });
+    var rest = ws.filter(function (w) { return w.when !== "past"; });
+    var shown = showPast ? ws : rest;
+    var body = shown.length ? '<ul class="pr-windows">' + shown.map(windowItem).join("") + "</ul>"
+                            : '<p class="pr-sub">' + esc(t("pr.w.none")) + "</p>";
+    var more = past.length ? '<button type="button" class="pr-more" id="prMore">' +
+      esc(t(showPast ? "pr.w.hide_past" : "pr.w.show_past", { n: past.length })) + "</button>" : "";
+    return '<section class="pr-card"><div class="pr-head"><div><h3 class="pr-h">' + esc(t("pr.windows")) + "</h3>" +
+      '<p class="pr-sub">' + esc(t("pr.windows_sub", { lo: data.ages[0], hi: data.ages[1] })) + "</p></div></div>" +
+      body + more + "</section>";
+  }
+
+  function render() {
+    host.innerHTML =
+      '<div class="section-title"><span>' + esc(t("pr.title")) + "</span></div>" +
+      '<p class="pr-intro">' + esc(t("pr.intro")) + "</p>" +
+      data.karakam.map(karakamCard).join("") +
+      bhavaCard(data.bhava) +
+      windowsCard(data.windows) +
+      '<p class="pr-method">' + esc(t("pr.method")) + "</p>";
+    var more = document.getElementById("prMore");
+    if (more) more.addEventListener("click", function () { showPast = !showPast; render(); });
+  }
+
+  function start() { render(); I18N.onChange(render); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+</script>

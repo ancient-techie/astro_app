@@ -57,6 +57,8 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `vargas.py` | ~180 | The sixteen divisional charts' rules (D1–D60), Parashara; pure, no ephemeris |
 | `varga_chakra.html` | ~420 | The Varga Chakra page (`/varga-chakra`): all sixteen vargas, picker + table |
 | `db.py` | ~137 | SQLAlchemy storage for saved birth details |
+| `prediction.py` | ~420 | The prediction engine: **karakam** (the karaka graha's strength and subathuvam - for life) and **athipathiyam** (the house lords' dasha/bhukti windows, weighted by Guru's and Sani's gochar). Pure; `app.build_prediction()` feeds it. Its graha scoring is the playground's, ported - **verified identical on 27,000 random graha placements**, so a change to either needs the other. Its own traditions are tables at the top: `D9_SUBATHUVAM` (navamsa sign order, counts to subathuvam only), `CATEGORIES` (marriage: Sukran; 7th, 2nd, 11th), `FRAMES` (lagna and Chandra), thresholds and window weights |
+| `prediction_panel.html` | ~200 | The reading on the results page's Marriage tab, drawn from `#predData` JSON; reasons are `{key, tone, terms, params}` like Muhurtham's, all `pr.*` strings |
 | `muhurtham.py` | ~310 | Muhurtham rules (vivaham / griha pravesham / vahana): tables + window judging; pure, no ephemeris |
 | `muhurtham.html` | ~650 | The Muhurtham finder page (`/muhurtham`): best three dates + a calendar of reasons |
 | `glossary.py` | ~620 | The vocabulary page's words: ~100 terms, each English + Tamil name and definition, see-also and where-in-the-app links; `check()` must return `[]` |
