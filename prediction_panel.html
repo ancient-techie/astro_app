@@ -55,6 +55,9 @@
   .pr-badge.strong { background: rgba(212,175,55,0.18); color: var(--gold); border-color: transparent; }
   .pr-badge.first { background: var(--gold); color: #1c1710; border-color: transparent; }
   .pr-win ul { margin: 8px 0 0; padding-left: 18px; font-size: 0.9rem; line-height: 1.5; }
+  .pr-win.held { border-style: dashed; }
+  .pr-badge.held { color: var(--muted); }
+  .pr-hits { margin: 0; padding-left: 18px; font-size: 0.93rem; line-height: 1.55; }
   .pr-method { margin: 0; font-size: 0.88rem; color: var(--muted); line-height: 1.55; }
 </style>
 
@@ -128,10 +131,11 @@
     else if (w.guru_from) lines.push('<li class="t-good">' + esc(t("pr.w.guru", { date: month(w.guru_from) })) + "</li>");
     lines.push('<li class="t-' + (w.lord_verdict === "good" ? "good" : w.lord_verdict === "weak" ? "bad" : "info") + '">' +
       esc(t("pr.w.lord_" + w.lord_verdict)) + "</li>");
-    var badges = '<span class="pr-badge ' + (w.strength === "strong" ? "strong" : "") + '">' + esc(t("pr.w." + w.strength)) + "</span>";
+    var badges = w.held ? '<span class="pr-badge held">' + esc(t("pr.w.held")) + "</span>"
+      : '<span class="pr-badge ' + (w.strength === "strong" ? "strong" : "") + '">' + esc(t("pr.w." + w.strength)) + "</span>";
     if (i === data.first) badges += '<span class="pr-badge first">' + esc(t("pr.w.first")) + "</span>";
     else if (i === data.first_strong) badges += '<span class="pr-badge first">' + esc(t("pr.w.first_strong")) + "</span>";
-    return '<li class="pr-win' + (i === data.first || i === data.first_strong ? " first" : "") + '"><div class="pr-win-top"><div>' +
+    return '<li class="pr-win' + (i === data.first || i === data.first_strong ? " first" : "") + (w.held ? " held" : "") + '"><div class="pr-win-top"><div>' +
       '<div class="pr-dates">' + esc(month(w.start)) + " \u2192 " + esc(month(w.end)) + "</div>" +
       '<div class="pr-db">' + esc(t("pr.w.dasa_bhukti", { maha: graha(w.maha), antar: graha(w.antar) })) + "</div></div>" +
       '<div class="pr-badges">' + badges + "</div></div><ul>" + lines.join("") + "</ul></li>";
@@ -139,6 +143,30 @@
 
   // Every window from the first, in order: the chart is read from birth,
   // never from today - whoever is looking, married or not.
+  // Rahu, Ketu, Sevvai and Sani on the 2nd, 7th and 8th: how many, and the
+  // age from which the windows (and the 3-7-11 periods) are taken.
+  function doshaCard(d) {
+    var tone = d.level === "none" ? "good" : d.level === "strong" || d.level === "severe" ? "weak" : "mixed";
+    var frames = ["lagna", "moon"].map(function (f) {
+      var hits = d.hits.filter(function (h) { return h.frame === f; });
+      var body = hits.length
+        ? '<ul class="pr-hits">' + hits.map(function (h) {
+            return '<li class="t-bad">' + esc(t(h.how === "joins" ? "pr.d.joins" : "pr.d.aspects", { graha: graha(h.graha), n: h.house })) + "</li>";
+          }).join("") + "</ul>"
+        : '<p class="pr-sub">' + esc(t("pr.none")) + "</p>";
+      return '<div class="pr-frame"><h4>' + esc(t(f === "lagna" ? "pr.from_lagna" : "pr.from_moon")) + "</h4>" + body + "</div>";
+    }).join("");
+    return '<section class="pr-card">' +
+      '<div class="pr-head"><div><h3 class="pr-h">' + esc(t("pr.dosha")) + "</h3>" +
+      '<p class="pr-sub">' + esc(t("pr.dosha_sub")) + "</p></div>" +
+      '<span class="pr-verdict ' + tone + '">' + esc(t("pr.d." + d.level)) + "</span></div>" +
+      '<dl class="pr-meters">' +
+        '<div class="pr-meter"><dt>' + esc(t("pr.d.count")) + "</dt><dd>" + esc(t("pr.d.count_val", { n: d.count, max: d.max })) + "</dd></div>" +
+        '<div class="pr-meter"><dt>' + esc(t("pr.d.from")) + "</dt><dd>" + esc(t("pr.d.from_val", { age: d.from_age })) + "</dd></div>" +
+      "</dl>" +
+      '<div class="pr-bhava">' + frames + "</div>" +
+      '<p class="pr-method" style="margin-top:12px">' + esc(t("pr.d.explain", { age: d.from_age })) + "</p></section>";
+  }
   function summaryItem(label, i) {
     var w = i === null || i === undefined ? null : data.windows[i];
     return '<div class="pr-sum"><dt>' + esc(t(label)) + "</dt><dd>" +
@@ -162,6 +190,7 @@
       '<p class="pr-intro">' + esc(t("pr.intro")) + "</p>" +
       data.karakam.map(karakamCard).join("") +
       bhavaCard(data.bhava) +
+      (data.dosha ? doshaCard(data.dosha) : "") +
       windowsCard(data.windows) +
       '<p class="pr-method">' + esc(t("pr.method")) + "</p>";
   }

@@ -3864,6 +3864,13 @@ PAGE_TEMPLATE = """
           }
           const MARRIAGE_HOUSES = [3, 7, 11];
           const UPCOMING_LIMIT = 8;
+          // Marriage periods are read from birth, from the age the dosha
+          // count allows (prediction.py) - never from today, since whoever
+          // looks may already be married.
+          const MARRIAGE_OPEN = (() => {
+            try { return JSON.parse(document.getElementById("predData").textContent).dosha || null; }
+            catch (e) { return null; }
+          })();
           const linksOf = (lord) => MARRIAGE_LINKS[lord] || [];
           const connects = (lord) => linksOf(lord).length > 0;
           const housesReached = (lords) =>
@@ -3997,26 +4004,27 @@ PAGE_TEMPLATE = """
 
           function upcomingHtml(today) {
             const tag = (key) => `<span class="m-tag">${I18N.t(key)}</span>`;
-            const now = (r) => r.start <= today ? ` (${I18N.t("marriage.now")})` : "";
-            const rows = upcomingMatches(today, UPCOMING_LIMIT);
+            const from = MARRIAGE_OPEN ? MARRIAGE_OPEN.from_date : today;
+            const age = MARRIAGE_OPEN ? MARRIAGE_OPEN.from_age : 18;
+            const rows = upcomingMatches(from, UPCOMING_LIMIT);
             const body = rows.length
               ? `<div class="m-upcoming-wrap"><table class="m-upcoming">${rows.map((r) => `
-                  <tr class="${r.start <= today ? "now" : ""}">
-                    <td>${r.lords.map(planet).join(" &ndash; ")}${now(r)}</td>
+                  <tr>
+                    <td>${r.lords.map(planet).join(" &ndash; ")}</td>
                     <td>${r.start} &rarr; ${r.end}</td>
                     <td>${r.r1 ? tag("marriage.tag_3711") : ""}${r.r2 ? tag("marriage.tag_venus") : ""}</td>
                   </tr>`).join("")}</table></div>`
               : `<div class="muted-line">${I18N.t("marriage.upcoming_none")}</div>`;
-            const second = upcomingSecondLord(today, SECOND_LORD_LIMIT);
+            const second = upcomingSecondLord(from, SECOND_LORD_LIMIT);
             const secondBody = second.length
               ? `<div class="m-upcoming-wrap"><table class="m-upcoming">${second.map((r) => `
-                  <tr class="${r.start <= today ? "now" : ""}">
-                    <td>${r.lords.map(planet).join(" &ndash; ")} ${I18N.term("dasha_level", r.role)}${now(r)}</td>
+                  <tr>
+                    <td>${r.lords.map(planet).join(" &ndash; ")} ${I18N.term("dasha_level", r.role)}</td>
                     <td>${r.start} &rarr; ${r.end}</td>
                   </tr>`).join("")}</table></div>`
               : `<div class="muted-line">${I18N.t("marriage.second_upcoming_none")}</div>`;
-            return `<div class="m-upcoming-title">${I18N.t("marriage.upcoming")}</div>${body}
-              <div class="m-upcoming-title">${I18N.t("marriage.second_upcoming", { planet: SECOND_LORD ? planet(SECOND_LORD) : "" })}</div>${secondBody}`;
+            return `<div class="m-upcoming-title">${I18N.t("marriage.upcoming", { age })}</div>${body}
+              <div class="m-upcoming-title">${I18N.t("marriage.second_upcoming", { planet: SECOND_LORD ? planet(SECOND_LORD) : "", age })}</div>${secondBody}`;
           }
 
           // The Venus and 2nd-lord checks for the chain in the box, as two

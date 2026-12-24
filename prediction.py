@@ -88,6 +88,17 @@ CATEGORIES = {
 }
 FRAMES = {"lagna": 1.0, "moon": 0.75}    # Chandra lagna counts, a little less
 
+# Marriage delay (dosham): Rahu, Ketu, Sevvai and Sani joining or aspecting
+# the 2nd, 7th or 8th house, from lagna and from Chandra. Each graha on each
+# house in each frame counts once, with the aspects the rest of the engine
+# uses. Few of them and the 3-7-11 and dasha windows work from the start;
+# the more there are, the later they begin to work.
+DOSHA = {"marriage": {"grahas": ["Rahu", "Ketu", "Mar", "Sat"], "houses": [2, 7, 8]}}
+# (fewest counts, level, the age before which no window is taken)
+# Over 800 real charts: 0-2 counts 9%, 3-4 32%, 5-6 39%, 7 11%, 8+ 9%.
+DOSHA_LEVELS = [(0, "none", 18), (3, "mild", 21), (5, "moderate", 24),
+                (7, "strong", 27), (8, "severe", 30)]
+
 # Verdict thresholds.
 STRENGTH_GOOD = 60          # sthana: own sign and above
 STRENGTH_WEAK = 20          # sthana: enemy's sign and below (neecha bhanga lifts to 35)
@@ -439,6 +450,30 @@ def bhava(chart, profiles, house, frame):
             "occupants": occupants, "subha": subha, "papa": papa}
 
 
+def dosha(chart, category):
+    """The delay grahas on the matter's dosha houses: every (graha, house,
+    frame) where one joins or aspects it, the count, its level, and the
+    age before which the matter is held back."""
+    spec = DOSHA.get(category)
+    if not spec:
+        return None
+    signs = chart["signs"]
+    hits = []
+    for frame in FRAMES:
+        base = signs["Asc"] if frame == "lagna" else signs["Mon"]
+        for house in spec["houses"]:
+            si = (base + house - 1) % 12
+            for code in spec["grahas"]:
+                if signs[code] == si:
+                    hits.append({"graha": FULL[code], "house": house, "frame": frame, "how": "joins"})
+                elif si in reach(code, signs[code], signs["Sun"]):
+                    hits.append({"graha": FULL[code], "house": house, "frame": frame, "how": "aspects"})
+    n = len(hits)
+    _, level, age = [lv for lv in DOSHA_LEVELS if n >= lv[0]][-1]
+    return {"count": n, "max": 2 * len(spec["houses"]) * len(spec["grahas"]),
+            "level": level, "from_age": age, "hits": hits}
+
+
 def _roles(chart, category):
     """{code: [(house, frame, weight)]} - which grahas own the matter's
     houses, from lagna and from Chandra."""
@@ -474,11 +509,20 @@ def _gochar_support(chart, category, start, end, gochar):
     return guru, double
 
 
-def athipathiyam(chart, profiles, category, periods, gochar, birth):
+def _at_age(birth, age):
+    y = int(birth[:4]) + age
+    md = birth[4:]
+    return f"{y:04d}{'-02-28' if md == '-02-29' else md}"
+
+
+def athipathiyam(chart, profiles, category, periods, gochar, birth, open_age=None):
     """Dasha windows: every bhukti in WINDOW_AGES whose bhukti lord (or,
-    counting less, dasha lord) owns one of the matter's houses."""
+    counting less, dasha lord) owns one of the matter's houses. Those that
+    end before `open_age` (the dosha's) are kept but marked held back; one
+    running across it counts from that birthday."""
     roles = _roles(chart, category)
-    lo, hi = (f"{int(birth[:4]) + a:04d}{birth[4:]}" for a in WINDOW_AGES)
+    lo, hi = (_at_age(birth, a) for a in WINDOW_AGES)
+    opens = max(lo, _at_age(birth, open_age)) if open_age else lo
     windows = []
     for per in periods:
         if per["end"] <= lo or per["start"] >= hi:
@@ -490,6 +534,9 @@ def athipathiyam(chart, profiles, category, periods, gochar, birth):
         # A bhukti already running at the youngest age counts from that
         # birthday, not from its own start years before.
         start = max(per["start"], lo)
+        held = per["end"] <= opens
+        if not held:
+            start = max(start, opens)
         guru, double = _gochar_support(chart, category, start, per["end"], gochar)
         w += (GURU_GOCHAR if guru else 0) + (DOUBLE_GOCHAR if double else 0)
         lord = antar if roles.get(antar) else maha
@@ -500,7 +547,7 @@ def athipathiyam(chart, profiles, category, periods, gochar, birth):
             "roles": [{"graha": FULL[g], "house": h, "frame": f}
                       for g in dict.fromkeys((antar, maha)) for h, f, _ in roles.get(g, [])],
             "lord_verdict": _verdict(profiles[lord]),
-            "guru_from": guru, "double_from": double,
+            "guru_from": guru, "double_from": double, "held": held,
         })
     return windows
 
@@ -515,14 +562,19 @@ def predict(chart, category, periods, gochar, birth):
     window is given in order, and the earliest ones are named."""
     profiles = graha_profiles(chart)
     main = max(CATEGORIES[category]["houses"], key=CATEGORIES[category]["houses"].get)
-    windows = athipathiyam(chart, profiles, category, periods, gochar, birth)
-    first_strong = next((i for i, w in enumerate(windows) if w["strength"] == "strong"), None)
+    d = dosha(chart, category)
+    if d:
+        d["from_date"] = _at_age(birth, d["from_age"])
+    windows = athipathiyam(chart, profiles, category, periods, gochar, birth, d and d["from_age"])
+    first = next((i for i, w in enumerate(windows) if not w["held"]), None)
+    first_strong = next((i for i, w in enumerate(windows) if not w["held"] and w["strength"] == "strong"), None)
     return {
         "category": category,
         "karakam": karakam(profiles, category),
         "bhava": [bhava(chart, profiles, main, f) for f in FRAMES],
+        "dosha": d,
         "windows": windows,
-        "first": 0 if windows else None,
+        "first": first,
         "first_strong": first_strong,
         "ages": list(WINDOW_AGES),
     }
