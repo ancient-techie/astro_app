@@ -474,7 +474,7 @@ def _gochar_support(chart, category, start, end, gochar):
     return guru, double
 
 
-def athipathiyam(chart, profiles, category, periods, gochar, birth, today):
+def athipathiyam(chart, profiles, category, periods, gochar, birth):
     """Dasha windows: every bhukti in WINDOW_AGES whose bhukti lord (or,
     counting less, dasha lord) owns one of the matter's houses."""
     roles = _roles(chart, category)
@@ -487,14 +487,16 @@ def athipathiyam(chart, profiles, category, periods, gochar, birth, today):
         w = sum(r[2] for r in roles.get(antar, [])) + MAHA_WEIGHT * sum(r[2] for r in roles.get(maha, []))
         if not roles.get(antar) and not roles.get(maha):
             continue
-        guru, double = _gochar_support(chart, category, per["start"], per["end"], gochar)
+        # A bhukti already running at the youngest age counts from that
+        # birthday, not from its own start years before.
+        start = max(per["start"], lo)
+        guru, double = _gochar_support(chart, category, start, per["end"], gochar)
         w += (GURU_GOCHAR if guru else 0) + (DOUBLE_GOCHAR if double else 0)
         lord = antar if roles.get(antar) else maha
         windows.append({
-            "maha": FULL[maha], "antar": FULL[antar], "start": per["start"], "end": per["end"],
+            "maha": FULL[maha], "antar": FULL[antar], "start": start, "end": per["end"],
             "score": round(w, 2),
             "strength": "strong" if w >= STRONG_WINDOW else "moderate" if w >= MODERATE_WINDOW else "mild",
-            "when": "past" if per["end"] <= today else "now" if per["start"] <= today else "future",
             "roles": [{"graha": FULL[g], "house": h, "frame": f}
                       for g in dict.fromkeys((antar, maha)) for h, f, _ in roles.get(g, [])],
             "lord_verdict": _verdict(profiles[lord]),
@@ -503,17 +505,24 @@ def athipathiyam(chart, profiles, category, periods, gochar, birth, today):
     return windows
 
 
-def predict(chart, category, periods, gochar, birth, today):
+def predict(chart, category, periods, gochar, birth):
     """The whole reading of one matter. `periods` are the bhuktis
     ({maha, antar, start, end}, ISO dates, codes), `gochar` is
-    [(month ISO, Guru sign index, Sani sign index)], `birth` and `today`
-    ISO dates."""
+    [(month ISO, Guru sign index, Sani sign index)], `birth` an ISO date.
+
+    Read from birth, never from today: the chart says when the matter can
+    happen, whoever is looking and whatever has happened already, so every
+    window is given in order, and the earliest ones are named."""
     profiles = graha_profiles(chart)
     main = max(CATEGORIES[category]["houses"], key=CATEGORIES[category]["houses"].get)
+    windows = athipathiyam(chart, profiles, category, periods, gochar, birth)
+    first_strong = next((i for i, w in enumerate(windows) if w["strength"] == "strong"), None)
     return {
         "category": category,
         "karakam": karakam(profiles, category),
         "bhava": [bhava(chart, profiles, main, f) for f in FRAMES],
-        "windows": athipathiyam(chart, profiles, category, periods, gochar, birth, today),
+        "windows": windows,
+        "first": 0 if windows else None,
+        "first_strong": first_strong,
         "ages": list(WINDOW_AGES),
     }

@@ -6220,7 +6220,7 @@ def build_prediction(subject, birth_dt, tz_name, dasha_table, category="marriage
                int(f["Jupiter"][0] // 30), int(f["Saturn"][0] // 30))
               for i, f in enumerate(frames)]
     return prediction.predict(build_prediction_input(subject), category, periods, gochar,
-                              birth_dt.strftime("%Y-%m-%d"), _dt.now().strftime("%Y-%m-%d"))
+                              birth_dt.strftime("%Y-%m-%d"))
 
 
 def build_chart_context(form):
