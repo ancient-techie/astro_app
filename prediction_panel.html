@@ -40,18 +40,21 @@
 
   .pr-windows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .pr-win { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
-  .pr-win.now { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
-  .pr-win.past { opacity: 0.72; }
+  .pr-win.first { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+  .pr-summary { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
+  @media (min-width: 620px) { .pr-summary { grid-template-columns: 1fr 1fr; } }
+  .pr-sum { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .pr-sum dt { margin: 0 0 4px; font-size: 0.8rem; color: var(--muted); }
+  .pr-sum dd { margin: 0; font-weight: 700; }
+  .pr-sum dd small { display: block; font-weight: 500; color: var(--muted); font-size: 0.85rem; }
   .pr-win-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
   .pr-dates { font-weight: 700; font-variant-numeric: tabular-nums; }
   .pr-db { color: var(--muted); font-size: 0.93rem; }
   .pr-badges { display: flex; gap: 6px; flex-wrap: wrap; }
   .pr-badge { padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; border: 1px solid var(--border); }
   .pr-badge.strong { background: rgba(212,175,55,0.18); color: var(--gold); border-color: transparent; }
-  .pr-badge.now { background: var(--gold); color: #1c1710; border-color: transparent; }
+  .pr-badge.first { background: var(--gold); color: #1c1710; border-color: transparent; }
   .pr-win ul { margin: 8px 0 0; padding-left: 18px; font-size: 0.9rem; line-height: 1.5; }
-  .pr-more { margin-top: 6px; align-self: flex-start; min-height: 40px; padding: 0 14px; border-radius: 999px;
-             border: 1px solid var(--border); background: transparent; color: var(--gold); font-weight: 600; cursor: pointer; }
   .pr-method { margin: 0; font-size: 0.88rem; color: var(--muted); line-height: 1.55; }
 </style>
 
@@ -63,7 +66,6 @@
   var dataEl = document.getElementById("predData");
   if (!host || !dataEl) return;
   var data = JSON.parse(dataEl.textContent);
-  var showPast = false;
 
   function t(k, p) { return I18N.t(k, p); }
   function term(kind, key) { return I18N.term(kind, key); }
@@ -118,7 +120,7 @@
       '<div class="pr-bhava">' + frames + "</div></section>";
   }
 
-  function windowItem(w) {
+  function windowItem(w, i) {
     var lines = w.roles.map(function (r) {
       return "<li>" + esc(t(r.frame === "lagna" ? "pr.role.lagna" : "pr.role.moon", { graha: graha(r.graha), n: r.house })) + "</li>";
     });
@@ -127,24 +129,31 @@
     lines.push('<li class="t-' + (w.lord_verdict === "good" ? "good" : w.lord_verdict === "weak" ? "bad" : "info") + '">' +
       esc(t("pr.w.lord_" + w.lord_verdict)) + "</li>");
     var badges = '<span class="pr-badge ' + (w.strength === "strong" ? "strong" : "") + '">' + esc(t("pr.w." + w.strength)) + "</span>";
-    if (w.when === "now") badges += '<span class="pr-badge now">' + esc(t("pr.w.now")) + "</span>";
-    return '<li class="pr-win ' + w.when + '"><div class="pr-win-top"><div>' +
+    if (i === data.first) badges += '<span class="pr-badge first">' + esc(t("pr.w.first")) + "</span>";
+    else if (i === data.first_strong) badges += '<span class="pr-badge first">' + esc(t("pr.w.first_strong")) + "</span>";
+    return '<li class="pr-win' + (i === data.first || i === data.first_strong ? " first" : "") + '"><div class="pr-win-top"><div>' +
       '<div class="pr-dates">' + esc(month(w.start)) + " \u2192 " + esc(month(w.end)) + "</div>" +
       '<div class="pr-db">' + esc(t("pr.w.dasa_bhukti", { maha: graha(w.maha), antar: graha(w.antar) })) + "</div></div>" +
       '<div class="pr-badges">' + badges + "</div></div><ul>" + lines.join("") + "</ul></li>";
   }
 
+  // Every window from the first, in order: the chart is read from birth,
+  // never from today - whoever is looking, married or not.
+  function summaryItem(label, i) {
+    var w = i === null || i === undefined ? null : data.windows[i];
+    return '<div class="pr-sum"><dt>' + esc(t(label)) + "</dt><dd>" +
+      (w ? esc(month(w.start)) + " \u2192 " + esc(month(w.end)) +
+           "<small>" + esc(t("pr.w.dasa_bhukti", { maha: graha(w.maha), antar: graha(w.antar) })) + "</small>"
+         : esc(t("pr.none"))) + "</dd></div>";
+  }
   function windowsCard(ws) {
-    var past = ws.filter(function (w) { return w.when === "past"; });
-    var rest = ws.filter(function (w) { return w.when !== "past"; });
-    var shown = showPast ? ws : rest;
-    var body = shown.length ? '<ul class="pr-windows">' + shown.map(windowItem).join("") + "</ul>"
-                            : '<p class="pr-sub">' + esc(t("pr.w.none")) + "</p>";
-    var more = past.length ? '<button type="button" class="pr-more" id="prMore">' +
-      esc(t(showPast ? "pr.w.hide_past" : "pr.w.show_past", { n: past.length })) + "</button>" : "";
+    var body = ws.length ? '<dl class="pr-summary">' + summaryItem("pr.w.first", data.first) +
+                             summaryItem("pr.w.first_strong", data.first_strong) + "</dl>" +
+                             '<ul class="pr-windows">' + ws.map(windowItem).join("") + "</ul>"
+                         : '<p class="pr-sub">' + esc(t("pr.w.none")) + "</p>";
     return '<section class="pr-card"><div class="pr-head"><div><h3 class="pr-h">' + esc(t("pr.windows")) + "</h3>" +
       '<p class="pr-sub">' + esc(t("pr.windows_sub", { lo: data.ages[0], hi: data.ages[1] })) + "</p></div></div>" +
-      body + more + "</section>";
+      body + "</section>";
   }
 
   function render() {
@@ -155,8 +164,6 @@
       bhavaCard(data.bhava) +
       windowsCard(data.windows) +
       '<p class="pr-method">' + esc(t("pr.method")) + "</p>";
-    var more = document.getElementById("prMore");
-    if (more) more.addEventListener("click", function () { showPast = !showPast; render(); });
   }
 
   function start() { render(); I18N.onChange(render); }
