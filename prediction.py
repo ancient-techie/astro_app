@@ -506,6 +506,63 @@ def _roles(chart, category):
     return roles
 
 
+# Can a dasha or bhukti lord give the matter? Its own verdict (good 2,
+# mixed 1, weak 0), +1 if it owns one of the matter's houses (athipathiyam),
+# +1 if it is linked to the karaka (is it, joins it, aspects it or is
+# aspected by it) - unless the karaka itself is weak, when the link adds
+# nothing. 3 or more: it can; 2: partly; less: it is too weak to.
+LORD_VERDICT_POINTS = {"good": 2, "mixed": 1, "weak": 0}
+LORD_CAN, LORD_PARTLY = 3, 2
+
+
+def lord_capability(chart, profiles, category):
+    """{full name: {verdict, owns [{house, frame}], karaka {graha, link}, can}}
+    for all nine grahas, so any period's lords can be judged."""
+    signs = chart["signs"]
+    roles = _roles(chart, category)
+    out = {}
+    for code in GRAHAS:
+        p = profiles[code]
+        verdict = _verdict(p)
+        pts = LORD_VERDICT_POINTS[verdict]
+        owns = [{"house": h, "frame": f} for h, f, _ in roles.get(code, [])]
+        if code in ("Rahu", "Ketu"):
+            # Rahu and Ketu own no house: they act for the house they sit in
+            # and for the houses their sign lord rules, as the 3-7-11 box
+            # already counts them.
+            for frame in FRAMES:
+                base = signs["Asc"] if frame == "lagna" else signs["Mon"]
+                h = _house(signs[code], base)
+                if h in CATEGORIES[category]["houses"]:
+                    owns.append({"house": h, "frame": frame, "via": "sits"})
+            owns += [{"house": h, "frame": f, "via": "dispositor"}
+                     for h, f, _ in roles.get(SIGN_LORD[SIGNS[signs[code]]], [])]
+            owns = list({(o["house"], o["frame"]): o for o in reversed(owns)}.values())[::-1]
+        pts += 1 if owns else 0
+        link = None
+        for k in CATEGORIES[category]["karaka"]:
+            if code == k:
+                link = "is"
+            elif signs[code] == signs[k]:
+                link = "joins"
+            elif signs[k] in reach(code, signs[code], signs["Sun"]):
+                link = "aspects"
+            elif signs[code] in reach(k, signs[k], signs["Sun"]):
+                link = "aspected"
+            if link:
+                kg = FULL[k]
+                if _verdict(profiles[k]) != "weak":
+                    pts += 1
+                break
+        out[FULL[code]] = {
+            "verdict": verdict, "owns": owns,
+            "karaka": {"graha": kg, "link": link} if link else None,
+            "points": pts,
+            "can": "yes" if pts >= LORD_CAN else "partly" if pts >= LORD_PARTLY else "no",
+        }
+    return out
+
+
 def _gochar_support(chart, category, start, end, gochar):
     """The first month inside [start, end) when Guru joins or aspects the
     main house (from lagna or Chandra), and the first when Sani does too."""
@@ -603,6 +660,7 @@ def predict(chart, category, periods, gochar, birth):
         "karakam": karakam(profiles, category),
         "bhava": [bhava(chart, profiles, main, f) for f in FRAMES],
         "dosha": d,
+        "lords": lord_capability(chart, profiles, category),
         "windows": windows,
         "first": first,
         "first_strong": first_strong,

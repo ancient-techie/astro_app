@@ -3235,6 +3235,11 @@ PAGE_TEMPLATE = """
   .m-mark { font-weight: 700; min-width: 14px; }
   .m-check.yes .m-mark { color: #3fbf7f; }
   .m-check.no .m-mark, .m-check.open .m-mark { color: var(--muted); }
+  .m-check.partly { border-left-color: var(--gold); }
+  .m-check.partly .m-mark { color: var(--gold); }
+  .m-lords { margin: 4px 0 0; padding-left: 16px; }
+  .m-lords li { margin-top: 3px; }
+  .m-tag.can-no { border-style: dashed; color: var(--muted); }
   .m-check-title { font-weight: 700; }
 
   .conj-tier {
@@ -3867,10 +3872,14 @@ PAGE_TEMPLATE = """
           // Marriage periods are read from birth, from the age the dosha
           // count allows (prediction.py) - never from today, since whoever
           // looks may already be married.
-          const MARRIAGE_OPEN = (() => {
-            try { return JSON.parse(document.getElementById("predData").textContent).dosha || null; }
+          const PRED = (() => {
+            try { return JSON.parse(document.getElementById("predData").textContent); }
             catch (e) { return null; }
           })();
+          const MARRIAGE_OPEN = PRED && PRED.dosha || null;
+          // Whether each graha, as a dasha or bhukti lord, can give marriage:
+          // its strength, its athipathiyam and its link to Sukran (karakam).
+          const LORD_CAN = PRED && PRED.lords || null;
           const linksOf = (lord) => MARRIAGE_LINKS[lord] || [];
           const connects = (lord) => linksOf(lord).length > 0;
           const housesReached = (lords) =>
@@ -4009,8 +4018,53 @@ PAGE_TEMPLATE = """
             return !!by && lords.slice(0, 2).some((l) => by[l]);
           }
 
+          // A period's lords: the bhukti lord decides, the dasha lord can
+          // only hold it back. Null without the engine's data.
+          function lordsCan(lords) {
+            if (!LORD_CAN || lords.length < 2) return null;
+            const m = LORD_CAN[lords[0]], b = LORD_CAN[lords[1]];
+            if (!m || !b) return null;
+            if (b.can === "no") return "no";
+            return b.can === "yes" && m.can !== "no" ? "yes" : "partly";
+          }
+
+          function lordWhy(l) {
+            const v = LORD_CAN[l];
+            const parts = [I18N.t("marriage.why.v." + v.verdict)];
+            parts.push(v.owns.length
+              ? I18N.t(l === "Rahu" || l === "Ketu" ? "marriage.why.acts" : "marriage.why.owns", { houses: v.owns.map((o) => I18N.t(o.frame === "lagna"
+                  ? "marriage.why.house_lagna" : "marriage.why.house_moon", { n: ordinal(o.house) })).join(", ") })
+              : I18N.t("marriage.why.no_house"));
+            if (v.karaka) {
+              const weak = PRED.karakam && PRED.karakam[0] && PRED.karakam[0].verdict === "weak";
+              parts.push(I18N.t("marriage.why.k." + v.karaka.link) + (weak ? " " + I18N.t("marriage.why.k_weak") : ""));
+            } else parts.push(I18N.t("marriage.why.k.none"));
+            return parts.join(", ");
+          }
+
+          function lordsHtml(chain) {
+            if (!LORD_CAN || !chain.length) return "";
+            const levels = chain.slice(0, 2);
+            const items = levels.map((l) => `<li>${I18N.t("marriage.lord_line", {
+              role: I18N.term("dasha_level", l.role), graha: planet(l.label),
+              can: I18N.t("marriage.can." + LORD_CAN[l.label].can), why: lordWhy(l.label) })}</li>`).join("");
+            const verdict = lordsCan(levels.map((l) => l.label));
+            const status = verdict || "open";
+            const mark = { yes: "&#10003;", no: "&#10007;", partly: "~", open: "&hellip;" };
+            return `<div class="m-check ${status}">
+                <span class="m-mark">${mark[status]}</span>
+                <div><div class="m-check-title">${I18N.t("marriage.lords_title")}</div>
+                ${verdict ? `<div>${I18N.t("marriage.tag_can." + verdict)}</div>` : `<div>${I18N.t("marriage.lords_open")}</div>`}
+                <ul class="m-lords">${items}</ul></div>
+              </div>`;
+          }
+
           function upcomingHtml(today) {
             const tag = (key) => `<span class="m-tag">${I18N.t(key)}</span>`;
+            const canTag = (lords) => {
+              const c = lordsCan(lords);
+              return c ? `<span class="m-tag can-${c}">${I18N.t("marriage.tag_can." + c)}</span>` : "";
+            };
             const from = MARRIAGE_OPEN ? MARRIAGE_OPEN.from_date : today;
             const age = MARRIAGE_OPEN ? MARRIAGE_OPEN.from_age : 18;
             const rows = upcomingMatches(from, UPCOMING_LIMIT);
@@ -4019,7 +4073,7 @@ PAGE_TEMPLATE = """
                   <tr>
                     <td>${r.lords.map(planet).join(" &ndash; ")}</td>
                     <td>${r.start} &rarr; ${r.end}</td>
-                    <td>${r.r1 ? tag("marriage.tag_3711") : ""}${r.r2 ? tag("marriage.tag_venus") : ""}${doshaLord(r.lords) ? tag("marriage.tag_dosha") : ""}</td>
+                    <td>${r.r1 ? tag("marriage.tag_3711") : ""}${r.r2 ? tag("marriage.tag_venus") : ""}${doshaLord(r.lords) ? tag("marriage.tag_dosha") : ""}${canTag(r.lords)}</td>
                   </tr>`).join("")}</table></div>`
               : `<div class="muted-line">${I18N.t("marriage.upcoming_none")}</div>`;
             const second = upcomingSecondLord(from, SECOND_LORD_LIMIT);
@@ -4066,7 +4120,8 @@ PAGE_TEMPLATE = """
               </div>`;
             return `<div class="m-upcoming-title">${I18N.t("marriage.more_checks")}</div>
               ${row(c.r2, "marriage.venus_title", venusMsg)}
-              ${row(c.r3, "marriage.second_title", secondMsg)}`;
+              ${row(c.r3, "marriage.second_title", secondMsg)}
+              ${lordsHtml(chain)}`;
           }
 
           // Remembered for a redraw on a language switch, like the Houses box.
