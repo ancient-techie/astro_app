@@ -127,6 +127,9 @@
     var lines = w.roles.map(function (r) {
       return "<li>" + esc(t(r.frame === "lagna" ? "pr.role.lagna" : "pr.role.moon", { graha: graha(r.graha), n: r.house })) + "</li>";
     });
+    (w.dosha_lords || []).forEach(function (dl) {
+      lines.push('<li class="t-bad">' + esc(t(dl.level === "antar" ? "pr.w.dosha_antar" : "pr.w.dosha_maha", { graha: graha(dl.graha) })) + "</li>");
+    });
     if (w.double_from) lines.push('<li class="t-good">' + esc(t("pr.w.double", { date: month(w.double_from) })) + "</li>");
     else if (w.guru_from) lines.push('<li class="t-good">' + esc(t("pr.w.guru", { date: month(w.guru_from) })) + "</li>");
     lines.push('<li class="t-' + (w.lord_verdict === "good" ? "good" : w.lord_verdict === "weak" ? "bad" : "info") + '">' +
@@ -151,7 +154,8 @@
       var hits = d.hits.filter(function (h) { return h.frame === f; });
       var body = hits.length
         ? '<ul class="pr-hits">' + hits.map(function (h) {
-            return '<li class="t-bad">' + esc(t(h.how === "joins" ? "pr.d.joins" : "pr.d.aspects", { graha: graha(h.graha), n: h.house })) + "</li>";
+            var eased = h.eased_by.length ? ' <span class="t-good">(' + esc(t("pr.d.eased", { grahas: h.eased_by.map(graha).join(", ") })) + ")</span>" : "";
+            return '<li class="t-bad">' + esc(t(h.how === "joins" ? "pr.d.joins" : "pr.d.aspects", { graha: graha(h.graha), n: h.house })) + eased + "</li>";
           }).join("") + "</ul>"
         : '<p class="pr-sub">' + esc(t("pr.none")) + "</p>";
       return '<div class="pr-frame"><h4>' + esc(t(f === "lagna" ? "pr.from_lagna" : "pr.from_moon")) + "</h4>" + body + "</div>";
@@ -161,7 +165,8 @@
       '<p class="pr-sub">' + esc(t("pr.dosha_sub")) + "</p></div>" +
       '<span class="pr-verdict ' + tone + '">' + esc(t("pr.d." + d.level)) + "</span></div>" +
       '<dl class="pr-meters">' +
-        '<div class="pr-meter"><dt>' + esc(t("pr.d.count")) + "</dt><dd>" + esc(t("pr.d.count_val", { n: d.count, max: d.max })) + "</dd></div>" +
+        '<div class="pr-meter"><dt>' + esc(t("pr.d.count")) + "</dt><dd>" + esc(t("pr.d.count_val", { n: d.count, max: d.max })) +
+          (d.raw !== d.count ? "<small>" + esc(t("pr.d.raw", { raw: d.raw })) + "</small>" : "") + "</dd></div>" +
         '<div class="pr-meter"><dt>' + esc(t("pr.d.from")) + "</dt><dd>" + esc(t("pr.d.from_val", { age: d.from_age })) + "</dd></div>" +
       "</dl>" +
       '<div class="pr-bhava">' + frames + "</div>" +

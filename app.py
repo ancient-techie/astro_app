@@ -4002,6 +4002,13 @@ PAGE_TEMPLATE = """
             return out;
           }
 
+          // A dosha graha (prediction.py) running the dasha or bhukti weakens
+          // the period, as it does the engine's windows.
+          function doshaLord(lords) {
+            const by = MARRIAGE_OPEN && MARRIAGE_OPEN.by_graha;
+            return !!by && lords.slice(0, 2).some((l) => by[l]);
+          }
+
           function upcomingHtml(today) {
             const tag = (key) => `<span class="m-tag">${I18N.t(key)}</span>`;
             const from = MARRIAGE_OPEN ? MARRIAGE_OPEN.from_date : today;
@@ -4012,7 +4019,7 @@ PAGE_TEMPLATE = """
                   <tr>
                     <td>${r.lords.map(planet).join(" &ndash; ")}</td>
                     <td>${r.start} &rarr; ${r.end}</td>
-                    <td>${r.r1 ? tag("marriage.tag_3711") : ""}${r.r2 ? tag("marriage.tag_venus") : ""}</td>
+                    <td>${r.r1 ? tag("marriage.tag_3711") : ""}${r.r2 ? tag("marriage.tag_venus") : ""}${doshaLord(r.lords) ? tag("marriage.tag_dosha") : ""}</td>
                   </tr>`).join("")}</table></div>`
               : `<div class="muted-line">${I18N.t("marriage.upcoming_none")}</div>`;
             const second = upcomingSecondLord(from, SECOND_LORD_LIMIT);
