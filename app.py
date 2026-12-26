@@ -3387,7 +3387,7 @@ PAGE_TEMPLATE = """
     {% endif %}
     <label class="field-label" for="name" data-i18n="form.name">Name</label>
     <input type="text" id="name" name="name" value="{{ form.name }}" autocomplete="name"
-           placeholder="e.g. Lakshmi" data-i18n-attr="placeholder:form.name_ph">
+           placeholder="e.g. Kailash" data-i18n-attr="placeholder:form.name_ph">
 
     <label class="field-label" for="city" data-i18n="form.city">Birth city</label>
     <div class="place-row">
