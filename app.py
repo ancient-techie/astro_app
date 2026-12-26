@@ -156,6 +156,26 @@ import auth  # noqa: E402 - needs the app's secret key set first
 app.register_blueprint(auth.bp)
 app.jinja_env.globals["signed_in_email"] = auth.current_user_email
 
+
+_SAVED_FIELDS = ("id", "name", "relation", "city", "date", "time", "lat", "lng", "tz")
+
+
+def saved_people():
+    """The signed-in person's saved charts (My account), newest first, for
+    the birth form's and the porutham page's "fill from a saved chart".
+    Nobody else's: no session, no list."""
+    uid = session.get("user_id")
+    if not uid:
+        return []
+    try:
+        return [{k: p.get(k) for k in _SAVED_FIELDS} for p in storage.list_profiles(uid)]
+    except Exception:
+        app.logger.exception("list_profiles failed")
+        return []
+
+
+app.jinja_env.globals["saved_people"] = saved_people
+
 # Password for the /admin panel. With ADMIN_PASSWORD unset, a local run keeps
 # the old "admin" for convenience, but the live site switches the admin login
 # off: a guessable password on a public site is worse than no login at all.
@@ -3330,6 +3350,42 @@ PAGE_TEMPLATE = """
     </div>
     {% endif %}
     <div class="form-body" id="formBody">
+    {% set people = saved_people() %}
+    {% if people %}
+    <label class="field-label" for="savedPick" data-i18n="form.saved_label">Open a saved chart</label>
+    <select id="savedPick">
+      <option value="" data-i18n="form.saved_choose">Choose a person&hellip;</option>
+      {% for p in people %}
+      <option value="{{ loop.index0 }}">{{ p.name }}{% if p.city %} &middot; {{ p.city }}{% endif %}</option>
+      {% endfor %}
+    </select>
+    <small class="hint" id="savedPickStatus" data-i18n="form.saved_hint">Fills in the details below from My account.</small>
+    <script type="application/json" id="savedPeople">{{ people | tojson }}</script>
+    <script>
+    (function () {
+      // Fill the form from a saved person. The city is written without an
+      // event (its input handler would clear the coordinates); the three
+      // place fields fire "input" so the folded Place details line follows.
+      var pick = document.getElementById("savedPick");
+      var people = JSON.parse(document.getElementById("savedPeople").textContent);
+      var status = document.getElementById("savedPickStatus");
+      pick.addEventListener("change", function () {
+        var p = people[pick.value];
+        if (!p) return;
+        ["name", "city", "date", "time", "lat", "lng", "tz"].forEach(function (k) {
+          var el = document.getElementById(k);
+          if (!el || p[k] == null) return;
+          el.value = p[k];
+          if (k === "lat" || k === "lng" || k === "tz" || k === "name") el.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        status.setAttribute("data-i18n", "form.saved_filled");
+        status.textContent = I18N.t("form.saved_filled");
+        var go = document.querySelector(".submit-btn");
+        if (go) go.focus();
+      });
+    })();
+    </script>
+    {% endif %}
     <label class="field-label" for="name" data-i18n="form.name">Name</label>
     <input type="text" id="name" name="name" value="{{ form.name }}" required autocomplete="name"
            placeholder="e.g. Lakshmi" data-i18n-attr="placeholder:form.name_ph">
@@ -5413,15 +5469,24 @@ PORUTHAM_TEMPLATE = """
         <fieldset class="person">
           <legend class="person__title" data-i18n="{{ title_key }}">{{ t(title_key) }}</legend>
 
-          {% if saved_records %}
+          {% if saved_profiles or saved_records %}
             <label class="field-label" for="{{ side }}Saved" data-i18n="porutham.load_saved">Fill from a saved chart</label>
             <select id="{{ side }}Saved" data-saved-for="{{ side }}">
               <option value="" data-i18n="porutham.choose">{{ t('porutham.choose') }}</option>
-              {% for record in saved_records %}
-                <option value="{{ record.id }}">{{ record.name }}{% if record.city %} &middot; {{ record.city }}{% endif %}</option>
+              {% for p in saved_profiles or [] %}
+                <option value="p:{{ p.id }}">{{ p.name }}{% if p.city %} &middot; {{ p.city }}{% endif %}</option>
               {% endfor %}
+              {% if saved_records %}
+              <optgroup label="Admin" data-i18n-attr="label:porutham.admin_records">
+                {% for record in saved_records %}
+                  <option value="r:{{ record.id }}">{{ record.name }}{% if record.city %} &middot; {{ record.city }}{% endif %}</option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
             </select>
             <small class="hint" id="{{ side }}SavedStatus" data-i18n="porutham.load_hint">{{ t('porutham.load_hint') }}</small>
+          {% elif loop.first %}
+            <small class="hint"><a href="/login?next=/porutham" data-i18n="porutham.signin_saved">Sign in to fill these from your saved charts.</a></small>
           {% endif %}
 
           <label class="field-label" for="{{ side }}Name" data-i18n="porutham.name">Name (optional)</label>
@@ -5802,7 +5867,10 @@ PORUTHAM_TEMPLATE = """
 
     picker.addEventListener("change", function () {
       if (!picker.value) return;
-      fetch("/porutham/saved/" + encodeURIComponent(picker.value))
+      // "p:<id>" is one of the signed-in person's own charts, "r:<id>" an
+      // admin's birth record.
+      const kind = picker.value.slice(0, 2), id = picker.value.slice(2);
+      fetch((kind === "p:" ? "/porutham/profile/" : "/porutham/saved/") + encodeURIComponent(id))
         .then(function (res) {
           if (!res.ok) throw new Error("lookup failed");
           return res.json();
@@ -5861,6 +5929,8 @@ def render_porutham(form, result=None, error=None, couple_label=None,
         # Saved charts are people's birth details, so the picker only shows
         # up for a signed-in admin - same bar as the /admin panel itself.
         saved_records=storage.list_birth_records() if session.get("is_admin") else None,
+        # The signed-in person's own saved charts (My account).
+        saved_profiles=saved_people(),
     )
 
 
@@ -5913,6 +5983,43 @@ def porutham_page():
 
     return render_porutham(form, result=result, couple_label=couple_label,
                            chart_match=chart_match, moons=moons)
+
+
+def _porutham_moon_json(record):
+    """The Moon's star, pada and rasi for stored birth details, plus the
+    details themselves, so one pick fills either mode of the page."""
+    try:
+        year, month, day = (int(x) for x in record["date"].split("-"))
+        hour, minute = (int(x) for x in record["time"].split(":"))
+        subject = build_vedic_subject(
+            name=record["name"],
+            year=year, month=month, day=day, hour=hour, minute=minute,
+            lat=float(record["lat"]), lng=float(record["lng"]),
+            tz_str=record["tz"], city=record["city"] or "Unknown",
+        )
+        moon = moon_details(subject)
+    except Exception:
+        return jsonify({"error": "unusable record"}), 422
+    return jsonify({
+        "name": record["name"],
+        "nakshatra": moon["star"],
+        "pada": moon["pada"],
+        "rasi": moon["rasi"],
+        **{field: record[field] or "" for field in PORUTHAM_BIRTH_FIELDS},
+    })
+
+
+@app.route("/porutham/profile/<int:profile_id>")
+def porutham_profile(profile_id):
+    """The same, for one of the signed-in person's own saved charts - and
+    only theirs: get_profile matches the user as well as the id."""
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"error": "sign in"}), 401
+    record = storage.get_profile(uid, profile_id)
+    if not record:
+        return jsonify({"error": "not found"}), 404
+    return _porutham_moon_json(record)
 
 
 @app.route("/porutham/saved/<int:record_id>")
