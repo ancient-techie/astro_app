@@ -129,6 +129,11 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav_drawer.h
 # template; the part after its PLAYGROUND marker is for /play-with-chart only.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_common.html"), encoding="utf-8") as _f:
     UI_COMMON, UI_COMMON_PLAYGROUND = _f.read().split("<!-- PLAYGROUND -->")
+# ui_system.html: the design system (tokens and one look per component),
+# after ui_common so it wins. Not on /play-with-chart, whose tool keeps its
+# own look.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_system.html"), encoding="utf-8") as _f:
+    UI_SYSTEM = _f.read()
 
 
 @app.after_request
@@ -142,7 +147,7 @@ def _add_side_menu(response):
         return response
     menu = NAV_DRAWER.render(signed_in=session.get("user_email"),
                              is_admin=bool(session.get("is_admin")), path=request.path)
-    common = UI_COMMON + (UI_COMMON_PLAYGROUND if request.path == "/play-with-chart" else "")
+    common = UI_COMMON + (UI_COMMON_PLAYGROUND if request.path == "/play-with-chart" else UI_SYSTEM)
     response.set_data(html[:end] + common + menu + html[end:])
     return response
 
