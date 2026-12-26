@@ -1,0 +1,454 @@
+<!-- The design system: one set of tokens (type, space, radius, colour,
+     elevation, motion) and one treatment for each kind of component, for
+     every page of the site. _add_side_menu (app.py) adds it to each HTML
+     response after ui_common.html, so it comes after every page's own CSS
+     and wins at equal specificity.
+
+     How it works: each page keeps its own token names (--surface, --pan-panel,
+     --mu-border, ...); here they are all pointed at the --ds-* tokens below,
+     so a colour is chosen once. Components are then given one look by their
+     existing class names - no page's markup changes.
+
+     Not on /play-with-chart: its engine draws its own tool, and the file
+     stays byte-identical. Not Jinja: served as-is. -->
+<style>
+  /* ══ 1. Tokens ═══════════════════════════════════════════════════════ */
+  :root {
+    /* Type: one reading face (the device's own, with tabular figures and
+       Tamil fallback), Cinzel for page and section titles only. */
+    --ds-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Tamil", "Tamil Sangam MN", sans-serif;
+    --ds-font-display: 'Cinzel', Georgia, "Times New Roman", serif;
+    --ds-fs-xs: 12px; --ds-fs-sm: 13px; --ds-fs-md: 14px; --ds-fs-base: 15px;
+    --ds-fs-lg: 17px; --ds-fs-xl: 20px; --ds-fs-2xl: 24px; --ds-fs-3xl: 30px;
+    --ds-lh-tight: 1.25; --ds-lh: 1.55;
+
+    /* Space: a 4px grid. */
+    --ds-1: 4px; --ds-2: 8px; --ds-3: 12px; --ds-4: 16px; --ds-5: 20px; --ds-6: 24px; --ds-8: 32px; --ds-10: 40px;
+
+    /* Shape and size. */
+    --ds-r-sm: 8px; --ds-r-md: 12px; --ds-r-lg: 16px; --ds-r-pill: 999px;
+    --ds-h-sm: 32px; --ds-h-md: 40px; --ds-h-lg: 48px;
+
+    /* Motion: quick, eased out; nothing longer than a fifth of a second. */
+    --ds-ease: cubic-bezier(.2, .7, .2, 1);
+    --ds-fast: 120ms; --ds-base-t: 180ms;
+
+    /* Colour - night. Navy and gold, as the brand has always been; the
+       gold is kept for what matters (actions, titles, the active state). */
+    --ds-bg: #0f0e1c;
+    --ds-surface: #171629;
+    --ds-surface-2: #1e1c33;
+    --ds-surface-3: #27253f;
+    --ds-hairline: rgba(255, 255, 255, 0.06);
+    --ds-border: rgba(212, 175, 55, 0.17);
+    --ds-border-strong: rgba(212, 175, 55, 0.34);
+    --ds-ink: #ece3d3;
+    --ds-ink-2: rgba(236, 227, 211, 0.76);
+    --ds-ink-3: rgba(236, 227, 211, 0.64);
+    --ds-gold: #e3bf55;          /* gold as text and lines */
+    --ds-gold-fill: linear-gradient(180deg, #e8c766 0%, #d4af37 100%);
+    --ds-on-gold: #1d1606;
+    --ds-gold-soft: rgba(212, 175, 55, 0.12);
+    --ds-gold-softer: rgba(212, 175, 55, 0.07);
+    --ds-success: #74d6a0; --ds-success-bg: rgba(70, 200, 120, 0.13);
+    --ds-warning: #f2c46d; --ds-warning-bg: rgba(232, 170, 60, 0.14);
+    --ds-danger: #ff9c88;  --ds-danger-bg: rgba(240, 110, 90, 0.13);
+    --ds-info: #9dbbff;    --ds-info-bg: rgba(120, 150, 255, 0.13);
+    --ds-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 2px 10px rgba(0, 0, 0, 0.16);
+    --ds-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.32);
+    --ds-ring: 0 0 0 3px rgba(227, 191, 85, 0.28);
+  }
+  html[data-theme="light"] {
+    /* Colour - day: warm paper, ink, and a deeper gold that reads as text. */
+    --ds-bg: #f5f0e5;
+    --ds-surface: #fffdf8;
+    --ds-surface-2: #f5eee0;
+    --ds-surface-3: #ebe2cd;
+    --ds-hairline: rgba(60, 45, 15, 0.08);
+    --ds-border: rgba(120, 92, 20, 0.18);
+    --ds-border-strong: rgba(120, 92, 20, 0.34);
+    --ds-ink: #261f14;
+    --ds-ink-2: rgba(38, 31, 20, 0.76);
+    --ds-ink-3: rgba(38, 31, 20, 0.66);
+    --ds-gold: #765809;
+    --ds-gold-fill: linear-gradient(180deg, #e2bd5c 0%, #c99a2e 100%);
+    --ds-on-gold: #1f1803;
+    --ds-gold-soft: rgba(170, 128, 20, 0.12);
+    --ds-gold-softer: rgba(170, 128, 20, 0.06);
+    --ds-success: #1d6b3d; --ds-success-bg: rgba(30, 120, 70, 0.1);
+    --ds-warning: #7a4a00; --ds-warning-bg: rgba(200, 130, 20, 0.13);
+    --ds-danger: #9c2a10;  --ds-danger-bg: rgba(190, 40, 20, 0.09);
+    --ds-info: #2a4fa0;    --ds-info-bg: rgba(50, 90, 200, 0.09);
+    --ds-shadow-1: 0 1px 2px rgba(60, 45, 15, 0.06), 0 2px 10px rgba(60, 45, 15, 0.05);
+    --ds-shadow-2: 0 2px 6px rgba(60, 45, 15, 0.08), 0 12px 32px rgba(60, 45, 15, 0.12);
+    --ds-ring: 0 0 0 3px rgba(150, 112, 18, 0.22);
+  }
+
+  /* ── every page's own tokens, pointed at the system's ─────────────── */
+  :root, html[data-theme="light"] {
+    /* the birth chart, porutham, account and admin pages */
+    --bg: var(--ds-bg); --surface: var(--ds-surface); --surface-2: var(--ds-surface-2); --surface-3: var(--ds-surface-3);
+    --border: var(--ds-border); --text: var(--ds-ink); --muted: var(--ds-ink-2); --muted-2: var(--ds-ink-3);
+    --gold: var(--ds-gold); --primary-2: var(--ds-gold); --on-primary: var(--ds-on-gold);
+    --primary-grad: var(--ds-gold-fill); --primary-grad-soft: var(--ds-gold-soft);
+    --danger-bg: var(--ds-danger-bg); --danger-text: var(--ds-danger);
+    --page-bg: var(--ds-bg);
+    --radius-lg: var(--ds-r-lg); --radius-md: var(--ds-r-md); --radius-sm: var(--ds-r-sm);
+    --ok: var(--ds-success); --bad: var(--ds-danger);
+    /* the standalone pages: panchangam, muhurtham, vocabulary, rasi palan,
+       varga chakra, sky */
+    --pan-bg: var(--ds-bg); --pan-panel: var(--ds-surface); --pan-border: var(--ds-border); --pan-ink: var(--ds-ink);
+    --pan-dim: var(--ds-ink-2); --pan-gold: var(--ds-gold); --pan-gold-soft: var(--ds-gold-soft); --pan-shadow: var(--ds-shadow-1);
+    --mu-bg: var(--ds-bg); --mu-panel: var(--ds-surface); --mu-border: var(--ds-border); --mu-ink: var(--ds-ink);
+    --mu-dim: var(--ds-ink-2); --mu-gold: var(--ds-gold); --mu-gold-soft: var(--ds-gold-soft); --mu-shadow: var(--ds-shadow-1);
+    --gl-bg: var(--ds-bg); --gl-panel: var(--ds-surface); --gl-border: var(--ds-border); --gl-ink: var(--ds-ink);
+    --gl-dim: var(--ds-ink-2); --gl-gold: var(--ds-gold); --gl-gold-soft: var(--ds-gold-soft); --gl-shadow: var(--ds-shadow-1);
+    --rp-bg: var(--ds-bg); --rp-panel: var(--ds-surface); --rp-border: var(--ds-border); --rp-ink: var(--ds-ink);
+    --rp-dim: var(--ds-ink-2); --rp-gold: var(--ds-gold); --rp-gold-soft: var(--ds-gold-soft); --rp-shadow: var(--ds-shadow-1);
+    --vc-bg: var(--ds-bg); --vc-panel: var(--ds-surface); --vc-border: var(--ds-border); --vc-ink: var(--ds-ink);
+    --vc-dim: var(--ds-ink-2); --vc-gold: var(--ds-gold); --vc-gold-soft: var(--ds-gold-soft); --vc-shadow: var(--ds-shadow-1);
+    --sky-bg: var(--ds-bg); --sky-panel: var(--ds-surface); --sky-border: var(--ds-border); --sky-ink: var(--ds-ink);
+    --sky-dim: var(--ds-ink-2); --sky-gold: var(--ds-gold); --sky-gold-soft: var(--ds-gold-soft); --sky-shadow: var(--ds-shadow-1);
+    --font-ui: var(--ds-font-ui);
+  }
+
+  /* ══ 2. Base ═════════════════════════════════════════════════════════ */
+  /* The canvas behind the page is the page's colour, so an overscroll or a
+     short page never shows a white band. */
+  html { background: var(--ds-bg) !important; }
+  body {
+    background: var(--ds-bg) !important;
+    font-family: var(--ds-font-ui) !important;
+    font-size: var(--ds-fs-base);
+    line-height: var(--ds-lh);
+    color: var(--ds-ink);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "kern";
+  }
+  /* A faint gold dawn at the top of the night page - the one gradient on
+     the canvas, and none by day. */
+  body::before {
+    content: ""; position: fixed; inset: 0 0 auto 0; height: 420px; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse 70% 100% at 18% -30%, rgba(212, 175, 55, 0.07), transparent 70%);
+  }
+  html[data-theme="light"] body::before { display: none; }
+  /* Numbers line up in columns everywhere: dates, degrees, times, scores. */
+  table, time, .pr-dates, .dl-period, .ss-dates, .gochar-range, input, select { font-variant-numeric: tabular-nums; }
+  ::selection { background: rgba(212, 175, 55, 0.3); }
+  a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  hr { border: 0; border-top: 1px solid var(--ds-border); }
+
+  /* ══ 3. Typography ═══════════════════════════════════════════════════ */
+  /* Page titles: the brand face, gently spaced, one size per level. */
+  header[class$="-top"] > h1 {
+    font-family: var(--ds-font-display) !important;
+    font-size: var(--ds-fs-xl) !important; line-height: var(--ds-lh-tight) !important;
+    letter-spacing: 0.04em !important; font-weight: 700 !important; color: var(--ds-gold) !important;
+  }
+  header[class$="-top"] > .sub, header[class$="-top"] > p {
+    font-size: var(--ds-fs-sm) !important; line-height: 1.5 !important; color: var(--ds-ink-2) !important;
+  }
+  html[data-lang="ta"] header[class$="-top"] > h1 { font-family: 'Noto Sans Tamil', var(--ds-font-ui) !important; letter-spacing: 0 !important; }
+  .app-bar__title, .au-brand { letter-spacing: 0.03em !important; }
+
+  /* Section titles: one style everywhere - brand face, gold, with the
+     small gold rule before it. */
+  .section-title, .pr-h, .today-title {
+    font-family: var(--ds-font-display) !important;
+    font-size: var(--ds-fs-lg) !important; font-weight: 700 !important;
+    letter-spacing: 0.03em !important; line-height: var(--ds-lh-tight) !important;
+    color: var(--ds-gold) !important; text-transform: none !important;
+  }
+  .section-title { margin: var(--ds-10) 0 var(--ds-2) !important; gap: var(--ds-2) !important; }
+  .section-title::before { width: 3px !important; height: 18px !important; border-radius: 2px !important; }
+  html[data-lang="ta"] :is(.section-title, .pr-h, .today-title) { font-family: 'Noto Sans Tamil', var(--ds-font-ui) !important; letter-spacing: 0 !important; font-size: var(--ds-fs-base) !important; }
+  /* The help line under a section title. */
+  .section-title + p, .section-title + .hint, .section-title + .section-sub, .section-sub {
+    font-size: var(--ds-fs-sm) !important; color: var(--ds-ink-2) !important; line-height: 1.55 !important;
+    margin: 0 0 var(--ds-3) !important; max-width: 72ch;
+  }
+  /* Card titles inside a section: the reading face, a step up from body. */
+  .chart-card h3, .gochar-dialog-head h3, .gochar-chart-card h4, .sky-card h2, .gl-section h2,
+  .mu-card h2, .pan-card h2, .rp-card h2, .vc-card h2, .dl-heading {
+    font-family: var(--ds-font-ui) !important; letter-spacing: 0.01em !important; text-transform: none !important;
+  }
+  .chart-card h3, .sky-card h2, .gl-section h2 { font-size: var(--ds-fs-md) !important; font-weight: 700 !important; color: var(--ds-gold) !important; }
+  .dl-heading { font-size: var(--ds-fs-sm) !important; font-weight: 700 !important; }
+  /* Small all-caps labels (field labels on the standalone pages, table
+     heads): the reading face, light tracking, never below 12px. */
+  .pan-label, .mu-label, .rp-label, .vc-label, .sky-field > span, .pan-card h3, .mu-card h3 {
+    font-family: var(--ds-font-ui) !important; font-size: var(--ds-fs-xs) !important;
+    font-weight: 600 !important; letter-spacing: 0.05em !important; color: var(--ds-ink-2) !important;
+  }
+  /* Small headings inside a card: the reading face, never the display one. */
+  .m-upcoming-title, .pr-sum dt, .pr-meter dt {
+    font-family: var(--ds-font-ui) !important; font-size: var(--ds-fs-xs) !important; font-weight: 700 !important;
+    letter-spacing: 0.06em !important; text-transform: uppercase !important; color: var(--ds-gold) !important;
+  }
+  .m-upcoming-title { margin: var(--ds-5) 0 var(--ds-2) !important; }
+  .planet-name, .gochar-chain, legend.person__title, .good-h3, .good-title, .m-check-title {
+    font-family: var(--ds-font-ui) !important; letter-spacing: 0.01em !important;
+  }
+  .planet-name { font-size: var(--ds-fs-md) !important; font-weight: 700 !important; }
+  legend.person__title { font-size: var(--ds-fs-sm) !important; font-weight: 700 !important; letter-spacing: 0.06em !important; text-transform: uppercase; }
+  /* A label beside a small button ("Date of birth  [Now]") and a plain
+     label next to it ("Time of birth") share one baseline. */
+  .row > div > .field-label, .row > div > .field-label-row {
+    min-height: 32px; display: flex !important; align-items: center !important; margin: 0 0 var(--ds-2) !important;
+  }
+  .row > div > .field-label-row > .field-label { margin: 0 !important; }
+  p { text-wrap: pretty; }
+
+  /* ══ 4. Surfaces ═════════════════════════════════════════════════════ */
+  /* One card: surface, hairline gold border, soft ambient shadow. */
+  .card, .chart-card, .houses-box, .ss-box, .sky-card, .pr-card,
+  .pan-card, .mu-card, .rp-card, .gl-card, .vc-card, .today-card, .home-tile {
+    background: var(--ds-surface) !important;
+    border: 1px solid var(--ds-border) !important;
+    border-radius: var(--ds-r-lg) !important;
+    box-shadow: var(--ds-shadow-1) !important;
+  }
+  .card { padding: var(--ds-5) !important; }
+  @media (max-width: 520px) { .card { padding: var(--ds-4) !important; } }
+  /* Inside a card, no second box: a block is a tinted panel without a
+     border, and a list of blocks is set off by a gold rule at its edge. */
+  .houses-box .planet-block, .ss-cycles .planet-block, .dasha-level-block .planet-block {
+    background: transparent !important; border: 0 !important; box-shadow: none !important;
+    border-left: 2px solid var(--ds-border-strong) !important; border-radius: 0 !important;
+    padding: var(--ds-1) 0 var(--ds-1) var(--ds-3) !important; margin: var(--ds-2) 0 var(--ds-3) !important;
+  }
+  .ss-cycles .planet-block.is-now { border-left-color: var(--ds-gold) !important; background: var(--ds-gold-softer) !important; }
+  .m-check, .gochar-period, .pr-frame, .pr-meter, .pr-sum, .pr-win {
+    background: var(--ds-surface-2) !important; border: 1px solid var(--ds-hairline) !important;
+    border-radius: var(--ds-r-md) !important; box-shadow: none !important;
+  }
+  .m-check { border-left: 3px solid var(--ds-ink-3) !important; }
+  .m-check.yes { border-left-color: var(--ds-success) !important; }
+  .pr-win.first { border-color: var(--ds-gold) !important; box-shadow: inset 0 0 0 1px var(--ds-gold) !important; }
+  /* Dialogs and drawers float: the deeper shadow is theirs alone. */
+  .gochar-dialog, .nvd-panel, #nvdPanel, .dc-panel, .gl-toast {
+    box-shadow: var(--ds-shadow-2) !important; border-radius: var(--ds-r-lg) !important;
+  }
+  .gochar-modal { background: rgba(5, 5, 12, 0.62) !important; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  /* The sticky bars: solid enough to read over anything, a hairline below. */
+  .app-bar, header.au-top {
+    background: color-mix(in srgb, var(--ds-bg) 86%, transparent) !important;
+    border-bottom: 1px solid var(--ds-border) !important;
+    backdrop-filter: saturate(1.2) blur(12px); -webkit-backdrop-filter: saturate(1.2) blur(12px);
+  }
+
+  /* ══ 5. Components ═══════════════════════════════════════════════════ */
+  /* ── buttons: primary (gold fill), secondary (outline), quiet ─────── */
+  :is(button, a, label, summary) { -webkit-tap-highlight-color: transparent; }
+  .submit-btn, .gochar-go, .mu-btn.primary, .au-btn, .pan-btn.primary, .vc-btn.primary, .rp-btn.primary,
+  .card form button[type=submit]:not(.save-btn):not(.meta-pill):not(.confirm-btn) {
+    font-family: var(--ds-font-ui) !important; font-weight: 700 !important; letter-spacing: 0.01em !important;
+    text-transform: none !important;
+    background: var(--ds-gold-fill) !important; color: var(--ds-on-gold) !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important; border-radius: var(--ds-r-md) !important;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 1px 2px rgba(0, 0, 0, 0.2) !important;
+  }
+  .submit-btn { min-height: var(--ds-h-lg) !important; font-size: var(--ds-fs-lg) !important; }
+  .gochar-go { min-height: var(--ds-h-md) !important; padding: 0 var(--ds-5) !important; font-size: var(--ds-fs-md) !important; }
+
+  .confirm-btn, .save-btn, .now-btn, .pan-btn, .mu-btn, .rp-btn, .vc-btn, .sky-btn, .gochar-ref-btn,
+  .form-toggle, .dc-open-btn, .clear-btn, .compare-btn, .st-reset, .cmp-action, .gl-more, .rp-nav button {
+    font-family: var(--ds-font-ui) !important; letter-spacing: 0 !important; text-transform: none !important;
+    border-radius: var(--ds-r-md) !important;
+  }
+  .confirm-btn, .save-btn, .form-toggle, .dc-open-btn, .gochar-ref-btn, .pan-btn, .mu-btn:not(.primary), .rp-btn, .vc-btn:not(.primary) {
+    background: transparent !important; color: var(--ds-gold) !important;
+    border: 1px solid var(--ds-border-strong) !important; font-weight: 600 !important;
+  }
+  .confirm-btn, .save-btn { min-height: var(--ds-h-md) !important; font-size: var(--ds-fs-md) !important; }
+  .now-btn { border-radius: var(--ds-r-sm) !important; }
+  :is(.confirm-btn, .save-btn, .form-toggle, .dc-open-btn, .gochar-ref-btn, .pan-btn, .mu-btn, .rp-btn, .vc-btn, .now-btn):hover:not(:disabled) {
+    background: var(--ds-gold-soft) !important; border-color: var(--ds-gold) !important;
+  }
+  .pan-btn.on, .gochar-ref-btn[aria-pressed="true"], .mu-btn.on, .rp-btn.on {
+    background: var(--ds-gold-fill) !important; color: var(--ds-on-gold) !important; border-color: transparent !important;
+  }
+  button:disabled, button[disabled], [aria-disabled="true"] { opacity: 0.45 !important; cursor: not-allowed !important; box-shadow: none !important; }
+
+  /* Motion: a short ease on every control, a press you can feel. */
+  :is(button, .meta-pill, .result-tab, .gl-chip, .rp-tag, a.home-tile, .nvd-link, input, select, textarea, summary) {
+    transition: background-color var(--ds-fast) var(--ds-ease), border-color var(--ds-fast) var(--ds-ease),
+                color var(--ds-fast) var(--ds-ease), box-shadow var(--ds-fast) var(--ds-ease),
+                transform var(--ds-fast) var(--ds-ease), opacity var(--ds-fast) var(--ds-ease) !important;
+  }
+  :is(button, .meta-pill, a.home-tile):active:not(:disabled) { transform: translateY(1px) scale(0.99); }
+
+  /* A button that has been pressed and is waiting: it says so. */
+  .ds-busy { position: relative; color: transparent !important; pointer-events: none; }
+  .ds-busy::after {
+    content: ""; position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; border-radius: 50%;
+    border: 2.5px solid var(--ds-on-gold); border-right-color: transparent; animation: ds-spin 0.7s linear infinite;
+  }
+  @keyframes ds-spin { to { transform: rotate(360deg); } }
+
+  /* ── fields: one height, one border, one focus ring ──────────────── */
+  :is(.layout, .wrap, .card, .sky-dock, .sky-main, .vc-wrap, #panels, .gochar-dialog)
+    :is(input[type=text], input[type=email], input[type=search], input[type=date], input[type=time],
+        input[type=datetime-local], input[type=month], input[type=number], input:not([type]), select, textarea):not(.st-date):not([class*="slider"]) {
+    font-family: var(--ds-font-ui) !important; font-size: 16px !important; /* 16px: iOS does not zoom */
+    color: var(--ds-ink) !important;
+    background-color: var(--ds-surface-2) !important;
+    border: 1px solid var(--ds-border-strong) !important;
+    border-radius: var(--ds-r-md) !important;
+    min-height: 44px; box-shadow: none !important;
+  }
+  :is(input, select, textarea):hover:not(:focus):not(:disabled) { border-color: var(--ds-gold) !important; }
+  :is(input, select, textarea):focus { outline: none; border-color: var(--ds-gold) !important; box-shadow: var(--ds-ring) !important; }
+  input::placeholder, textarea::placeholder { color: var(--ds-ink-3) !important; opacity: 1; }
+  select { text-overflow: ellipsis; }
+  input[type=checkbox], input[type=radio], input[type=range] { accent-color: #d4af37; }
+  html[data-theme="light"] :is(input[type=checkbox], input[type=radio], input[type=range]) { accent-color: #9a7410; }
+  /* Field labels: the reading face, sentence case. */
+  .field-label, .au-label, .gochar-field > label, .wrap label:not(:has(input[type=checkbox])):not([class]) {
+    font-family: var(--ds-font-ui) !important; letter-spacing: 0 !important; text-transform: none !important;
+  }
+
+  /* ── segmented controls (chart style, star/horoscope, modes) ─────── */
+  .segmented, .sky-modes, .mode-switch, .st-scope, .st-frame {
+    background: var(--ds-surface-2) !important; border: 1px solid var(--ds-hairline) !important;
+    border-radius: var(--ds-r-md) !important; padding: 3px !important; gap: 2px !important;
+  }
+  .segmented label, .sky-mode, .st-frame button, .st-scope button {
+    border-radius: 9px !important; font-family: var(--ds-font-ui) !important; letter-spacing: 0 !important;
+    font-weight: 600 !important; text-transform: none !important;
+  }
+  .segmented input:checked + label, .sky-mode.on, .sky-mode[aria-pressed="true"] {
+    background: var(--ds-gold-fill) !important; color: var(--ds-on-gold) !important; box-shadow: var(--ds-shadow-1) !important;
+  }
+
+  /* ── tabs on the results page: a segmented bar that fits a phone ─── */
+  .result-tabs {
+    display: flex !important; gap: 2px !important; padding: 4px !important;
+    margin: var(--ds-6) 0 var(--ds-4) !important;
+    background: var(--ds-surface-2) !important; border: 1px solid var(--ds-hairline) !important;
+    border-radius: var(--ds-r-md) !important;
+    position: sticky; top: calc(var(--ds-bar-h, 68px) + env(safe-area-inset-top, 0px)); z-index: 20;
+    box-shadow: var(--ds-shadow-1) !important;
+  }
+  .result-tab {
+    flex: 1 1 0 !important; min-width: 0 !important; min-height: 40px !important;
+    padding: 0 var(--ds-2) !important; border: 0 !important; border-radius: 9px !important;
+    background: transparent !important; color: var(--ds-ink-2) !important;
+    font-family: var(--ds-font-ui) !important; font-size: var(--ds-fs-md) !important; font-weight: 600 !important;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .result-tab:hover { color: var(--ds-ink) !important; background: var(--ds-gold-softer) !important; }
+  .result-tab.active-tab { background: var(--ds-gold-fill) !important; color: var(--ds-on-gold) !important; font-weight: 700 !important; box-shadow: var(--ds-shadow-1) !important; }
+  @media (max-width: 400px) { .result-tab { font-size: var(--ds-fs-sm) !important; padding: 0 4px !important; } }
+
+  /* ── pills, chips, tags, badges ───────────────────────────────────── */
+  .meta-pill {
+    display: inline-flex !important; align-items: center; gap: 6px; min-height: 34px !important;
+    padding: 0 var(--ds-3) !important; border-radius: var(--ds-r-pill) !important;
+    font-family: var(--ds-font-ui) !important; font-size: var(--ds-fs-sm) !important; letter-spacing: 0 !important;
+    background: var(--ds-surface-2) !important; border: 1px solid var(--ds-hairline) !important; color: var(--ds-ink-2) !important;
+  }
+  .meta-pill b { color: var(--ds-ink) !important; }
+  /* The pills that are actions look like actions: outlined in gold. */
+  .meta-pill.playground-btn, .meta-pill.pdf-btn, .pdf-form .meta-pill, button.meta-pill, a.meta-pill {
+    background: transparent !important; border: 1px solid var(--ds-border-strong) !important; color: var(--ds-gold) !important;
+    font-weight: 600 !important; cursor: pointer;
+  }
+  :is(.meta-pill.playground-btn, .meta-pill.pdf-btn, .pdf-form .meta-pill, button.meta-pill, a.meta-pill):hover {
+    background: var(--ds-gold-soft) !important; border-color: var(--ds-gold) !important;
+  }
+  .m-tag, .pr-badge, .rp-tag, .gl-chip, .ss-chip, .badge, .dash-tag, .st-role, .mk-chip, .wheel-chip {
+    font-family: var(--ds-font-ui) !important; letter-spacing: 0 !important; text-transform: none !important;
+    border-radius: var(--ds-r-pill) !important;
+  }
+  .m-tag { padding: 1px var(--ds-2) !important; font-size: var(--ds-fs-xs) !important; font-weight: 600; border-color: var(--ds-border-strong) !important; }
+  .gl-chip { padding: 0 var(--ds-3) !important; font-size: var(--ds-fs-sm) !important; }
+
+  /* ── tables: calm heads, aligned figures, room to breathe ─────────── */
+  .layout table th, .wrap table th, .sky-main table th, #panels table th, .gochar-dialog table th {
+    font-family: var(--ds-font-ui) !important; font-size: var(--ds-fs-xs) !important; font-weight: 600 !important;
+    letter-spacing: 0.05em !important; text-transform: uppercase; color: var(--ds-ink-3) !important;
+  }
+  .layout th, .layout td { padding: 10px 14px !important; }
+  .layout td { border-bottom-color: var(--ds-hairline) !important; }
+  .table-wrap {
+    border: 1px solid var(--ds-border) !important; border-radius: var(--ds-r-lg) !important;
+    background: var(--ds-surface) !important; box-shadow: var(--ds-shadow-1) !important; overflow: auto;
+  }
+  .table-wrap tr:last-child td { border-bottom: 0 !important; }
+  .layout tbody tr:hover td { background: var(--ds-gold-softer) !important; }
+  .dasha-current td, .dasha-row.dasha-selected > td { background: var(--ds-gold-soft) !important; }
+
+  /* ══ 6. Layout ═══════════════════════════════════════════════════════ */
+  .layout { gap: var(--ds-6) !important; }
+  @media (max-width: 520px) { .layout { padding-left: var(--ds-3) !important; padding-right: var(--ds-3) !important; } }
+  header[class$="-top"] { margin-bottom: var(--ds-5) !important; row-gap: var(--ds-2) !important; }
+
+  /* ══ 7. Page fixes ═══════════════════════════════════════════════════ */
+  /* Strength tab: the playground's dense controls in the reading face;
+     its tables scroll inside their own box instead of the whole page. */
+  #strengthPanel :is(.clear-btn, .mk-chip, .dash-tab, .dash-label, .signs-table th, .wheel-mode, .compare-btn,
+    .cmp-action, .cmp-sync, .panel-badge, .st-crumb-role, .st-frame button, .st-reset, .st-role, .dk-rule b, .conn-house b) {
+    font-family: var(--ds-font-ui) !important; letter-spacing: 0.02em !important;
+  }
+  #strengthPanel *:not(svg *):not(.house-number):not(.sign-label):not(.planet-token):not(.palette-placeholder) {
+    font-family: var(--ds-font-ui) !important;
+  }
+  #strengthPanel .signs-table { display: block; max-width: 100%; overflow-x: auto; }
+  #strengthPanel :is(.dashboard h2, .st-compare-h3, .wheel-title, .st-spark-head) { letter-spacing: 0.04em !important; }
+  /* The one purple heading on the site, back in the gold the others use. */
+  #strengthPanel .st-compare-h3 { color: var(--ds-gold) !important; font-weight: 700 !important; }
+
+  /* Sky: the graha table keeps to its column (and scrolls in it if it
+     must), and words wrap at spaces, never mid-word. */
+  .sky-side { min-width: 0 !important; }
+  .sky-card { overflow-x: auto; }
+  table.sky-table td { white-space: normal !important; overflow-wrap: normal !important; word-break: normal !important; }
+  table.sky-table td:first-child, table.sky-table td:last-child, table.sky-table th { white-space: nowrap !important; }
+
+  /* Muhurtham and the other standalone forms: a select shows its whole
+     choice, and grows rather than cutting it. */
+  #muEvent { max-width: min(100%, 320px) !important; }
+
+  /* Sign-in: the card never wider than the screen. */
+  .wrap > .card { max-width: 100%; }
+
+  /* Gochar: the date and time fields share a row and never squeeze. */
+  .gochar-controls { gap: var(--ds-3) !important; }
+
+  /* Home tiles: a calm lift on hover, on devices that hover. */
+  @media (hover: hover) {
+    a.home-tile:hover, .tile:hover { border-color: var(--ds-border-strong) !important; box-shadow: var(--ds-shadow-2) !important; }
+  }
+
+  /* ══ 8. Motion preferences ═══════════════════════════════════════════ */
+  @media (prefers-reduced-motion: reduce) {
+    :is(button, .meta-pill, a.home-tile):active { transform: none !important; }
+    .ds-busy::after { animation-duration: 2s !important; }
+  }
+</style>
+<script>
+(function () {
+  // The birth form, porutham and sign-in: once sent, the button shows it is
+  // working until the next page arrives (a slow chart no longer looks like
+  // a dead tap). A form that opens a new tab or downloads is left alone.
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form || form.target === "_blank" || /download|pdf/.test(form.action || "")) return;
+    var btn = form.querySelector(".submit-btn, button[type=submit]:not(.save-btn):not(.meta-pill)");
+    if (!btn || e.defaultPrevented) return;
+    setTimeout(function () { if (!e.defaultPrevented) btn.classList.add("ds-busy"), btn.setAttribute("aria-busy", "true"); }, 0);
+  });
+  // Back from the next page (bfcache): the button is a button again.
+  addEventListener("pageshow", function () {
+    document.querySelectorAll(".ds-busy").forEach(function (b) { b.classList.remove("ds-busy"); b.removeAttribute("aria-busy"); });
+  });
+  // The results tabs stick under the app bar: tell them its height.
+  var bar = document.querySelector(".app-bar");
+  if (bar) {
+    var set = function () { document.documentElement.style.setProperty("--ds-bar-h", bar.offsetHeight + "px"); };
+    set(); addEventListener("resize", set);
+  }
+})();
+</script>
