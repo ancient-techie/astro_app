@@ -725,6 +725,7 @@ _EN = {
     "res.tab_gochar": "Gochar",
     "res.tab_marriage": "Marriage",
     "save.idle_out": "Sign in to save people's details to your account.",
+    "save.ok_as": "Saved as {name}.",
     "form.saved_label": "Open a saved chart",
     "form.saved_choose": "Choose a person…",
     "form.saved_hint": "Fills in the details below from My account.",
@@ -787,7 +788,7 @@ _EN = {
     "lang.label": "Language",
 
     # -- birth-details form --------------------------------------------------
-    "form.name": "Name",
+    "form.name": "Name (optional)",
     "form.city": "Birth city",
     "form.city_placeholder": "e.g. Mumbai, India",
     "form.confirm_place": "Confirm place",
@@ -1821,6 +1822,7 @@ _TA = {
     "res.tab_gochar": "கோசாரம்",
     "res.tab_marriage": "திருமணம்",
     "save.idle_out": "விவரங்களை உங்கள் கணக்கில் சேமிக்க உள்நுழையவும்.",
+    "save.ok_as": "{name} என்ற பெயரில் சேமிக்கப்பட்டது.",
     "form.saved_label": "சேமித்த ஜாதகத்தைத் திற",
     "form.saved_choose": "ஒருவரைத் தேர்ந்தெடுக்கவும்…",
     "form.saved_hint": "என் கணக்கிலிருந்து கீழே உள்ள விவரங்களை நிரப்பும்.",
@@ -1883,7 +1885,7 @@ _TA = {
     "lang.label": "மொழி",
 
     # -- birth-details form --------------------------------------------------
-    "form.name": "பெயர்",
+    "form.name": "பெயர் (விருப்பம்)",
     "form.city": "பிறந்த ஊர்",
     "form.city_placeholder": "எ.கா. மும்பை, இந்தியா",
     "form.confirm_place": "இடத்தை உறுதி செய்",

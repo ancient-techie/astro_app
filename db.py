@@ -22,6 +22,7 @@ prefix is rewritten automatically below.
 
 import logging
 import os
+import re
 from datetime import datetime
 
 from sqlalchemy import (create_engine, text, Boolean, Column, DateTime, ForeignKey, Integer, String)
@@ -274,11 +275,33 @@ def _profile_to_dict(row):
             "updated_at": row.updated_at}
 
 
+GUEST_NAME = re.compile(r"^Guest (\d+)$")
+
+
+def _guest_name(session, user_id, form):
+    """The name for a chart saved without one: the Guest already saved with
+    these very birth details (so saving it twice keeps one entry), else the
+    next number after the highest Guest the user has - Guest 1, Guest 2..."""
+    rows = session.query(Profile).filter_by(user_id=user_id).all()
+    taken = []
+    for r in rows:
+        m = GUEST_NAME.match(r.name or "")
+        if not m:
+            continue
+        if (r.dob, r.tob, r.lat, r.lng) == (form["date"], form["time"], form["lat"], form["lng"]):
+            return r.name
+        taken.append(int(m.group(1)))
+    return f"Guest {max(taken, default=0) + 1}"
+
+
 def save_profile(user_id, form):
     """Add a person to the user's saved charts, or refresh the one already
-    saved with the same name, date and time of birth. Returns its id."""
+    saved with the same name, date and time of birth. A chart with no name
+    is saved as the next "Guest N". Returns (id, name)."""
     session = SessionLocal()
     try:
+        if not form.get("name"):
+            form = dict(form, name=_guest_name(session, user_id, form))
         row = (session.query(Profile)
                .filter_by(user_id=user_id, name=form["name"], dob=form["date"], tob=form["time"])
                .first())
@@ -288,7 +311,7 @@ def save_profile(user_id, form):
         row.city, row.lat, row.lng, row.tz = form["city"], form["lat"], form["lng"], form["tz"]
         row.updated_at = datetime.utcnow()
         session.commit()
-        return row.id
+        return row.id, row.name
     finally:
         session.close()
 
