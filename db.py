@@ -303,6 +303,17 @@ def list_profiles(user_id):
         session.close()
 
 
+def get_profile(user_id, profile_id):
+    """One saved person, or None - matched on both ids, so a user can only
+    ever read their own."""
+    session = SessionLocal()
+    try:
+        row = session.query(Profile).filter_by(user_id=user_id, id=profile_id).first()
+        return _profile_to_dict(row) if row else None
+    finally:
+        session.close()
+
+
 def delete_profile(user_id, profile_id):
     """True if the user had that profile and it is gone now."""
     session = SessionLocal()
