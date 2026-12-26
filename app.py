@@ -247,8 +247,6 @@ def save_details():
         "style": request.form.get("style", "south"),
     }
 
-    if not form["name"]:
-        return jsonify({"error_key": "save.need_name"}), 400
     # Saved people belong to an account now: a visitor who is not signed in
     # is sent to sign in, rather than dropping strangers' birth details into
     # the admin's list.
@@ -256,12 +254,13 @@ def save_details():
         return jsonify({"error_key": "save.need_sign_in"}), 401
 
     try:
-        record_id = storage.save_profile(session["user_id"], form)
+        # A chart with no name is saved as the next "Guest N".
+        record_id, saved_name = storage.save_profile(session["user_id"], form)
     except Exception:
         app.logger.exception("save_profile failed")
         return jsonify({"error_key": "save.failed"}), 500
 
-    return jsonify({"ok": True, "id": record_id})
+    return jsonify({"ok": True, "id": record_id, "name": saved_name})
 
 # ---------------------------------------------------------------------------
 # Progressive Web App: manifest, service worker, and app icons
@@ -3387,7 +3386,7 @@ PAGE_TEMPLATE = """
     </script>
     {% endif %}
     <label class="field-label" for="name" data-i18n="form.name">Name</label>
-    <input type="text" id="name" name="name" value="{{ form.name }}" required autocomplete="name"
+    <input type="text" id="name" name="name" value="{{ form.name }}" autocomplete="name"
            placeholder="e.g. Lakshmi" data-i18n-attr="placeholder:form.name_ph">
 
     <label class="field-label" for="city" data-i18n="form.city">Birth city</label>
@@ -3459,7 +3458,7 @@ PAGE_TEMPLATE = """
       <div class="error"><b data-i18n="results.error">Error:</b> {{ error }}</div>
     {% elif charts %}
       <div class="meta-card">
-        <span class="meta-pill"><b>{{ form.name }}</b></span>
+        {% if form.name %}<span class="meta-pill"><b>{{ form.name }}</b></span>{% endif %}
         <span class="meta-pill">{{ form.date }} &middot; {{ form.time }}</span>
         <span class="meta-pill accent"><span data-i18n="meta.rashi_asc">Rashi Asc:</span>
           <b data-i18n-term="sign:{{ ascendant }}">{{ ascendant }}</b></span>
@@ -4678,12 +4677,6 @@ PAGE_TEMPLATE = """
       const form = btn.closest("form");
       const data = new FormData(form);
 
-      if (!data.get("name")?.trim()) {
-        setStatus(I18N.t("save.need_name"), "bad");
-        document.getElementById("name").focus();
-        return;
-      }
-
       btn.disabled = true;
       setStatus(I18N.t("save.saving"), "");
 
@@ -4710,7 +4703,16 @@ PAGE_TEMPLATE = """
           return;
         }
 
-        setStatus(I18N.t("save.ok"), "ok");
+        // Saved without a name: it is "Guest N" now - put that in the box,
+        // so saving again refreshes the same entry, and say so.
+        const nameBox = document.getElementById("name");
+        if (result.name && nameBox && !nameBox.value.trim()) {
+          nameBox.value = result.name;
+          nameBox.dispatchEvent(new Event("input", { bubbles: true }));
+          setStatus(I18N.t("save.ok_as", { name: result.name }), "ok");
+        } else {
+          setStatus(I18N.t("save.ok"), "ok");
+        }
       } catch (err) {
         setStatus(I18N.t("save.offline"), "bad");
       } finally {
@@ -6263,7 +6265,10 @@ def index():
 def read_form(req):
     """Pull the birth-details fields out of a submitted form."""
     return {
-        "name": req.form.get("name", "").strip() or "Chart",
+        # The name is optional and stays empty here, so the form shows it
+        # empty and a save numbers it "Guest N"; whatever draws the chart
+        # supplies its own stand-in.
+        "name": req.form.get("name", "").strip(),
         "city": req.form.get("city", "").strip(),
         "date": req.form.get("date", ""),
         "time": req.form.get("time", ""),
@@ -6288,7 +6293,7 @@ def build_chart_context(form):
     lng = float(form["lng"])
 
     subject = build_vedic_subject(
-        name=form["name"],
+        name=form["name"] or "Chart",
         year=year, month=month, day=day, hour=hour, minute=minute,
         lat=lat, lng=lng, tz_str=form["tz"], city=form["city"] or "Unknown",
     )
@@ -6460,7 +6465,7 @@ def varga_chakra_page():
             year, month, day = (int(x) for x in form["date"].split("-"))
             hour, minute = (int(x) for x in form["time"].split(":"))
             subject = build_vedic_subject(
-                name=form["name"], year=year, month=month, day=day,
+                name=form["name"] or "Chart", year=year, month=month, day=day,
                 hour=hour, minute=minute, lat=float(form["lat"]), lng=float(form["lng"]),
                 tz_str=form["tz"], city=form["city"] or "Unknown",
             )
@@ -7497,7 +7502,7 @@ def download_pdf():
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
-        headers={"Content-Disposition": _pdf_content_disposition(form["name"])},
+        headers={"Content-Disposition": _pdf_content_disposition(form["name"] or "Chart")},
     )
 
 
