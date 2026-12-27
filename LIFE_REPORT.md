@@ -45,7 +45,7 @@ call, say).
   ஏழரைச் சனி). `en` has no Tamil script.
 
 A report is found by the birth's date and clock time, and a place within
-0.1 degrees (`PLACE_TOLERANCE`, about 11 km), because two geocoders never
+0.25 degrees (`PLACE_TOLERANCE`, about 28 km), because two geocoders never
 give a town the same coordinates.
 
 ## Reading the facts

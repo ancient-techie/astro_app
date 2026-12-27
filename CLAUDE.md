@@ -770,10 +770,10 @@ live one shown by `[data-lang-block]`, like the chart SVGs. `/generate`
 passes `life_report.find(form)`; `None` shows the "Not written yet" panel.
 
 Reports are rows of `db.LifeReport`, keyed by date + clock time + a place
-within `PLACE_TOLERANCE` (0.1 deg) - never by account, so the same chart
+within `PLACE_TOLERANCE` (0.25 deg) - never by account, so the same chart
 reads the same for everyone. `seed()` runs after `init_db()` and copies
 `life_reports/*.json` in; it never overwrites a row whose `source` is not
-`seed`. `find` falls back to the files when the database is down, so a
+`seed`. `find` falls back to the files when the database is down or has no match, so a
 chart never fails on it. Running the app locally now writes this table
 (and the seeded row) into `local.db` - do not commit that.
 

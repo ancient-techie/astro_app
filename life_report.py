@@ -33,10 +33,11 @@ LANGS = ["en", "ta"]
 
 REPORT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "life_reports")
 
-# How far apart two places may be and still be one birth: 0.1 deg is about
-# 11 km, so two geocoders' "Mumbai" match while two towns do not. It moves
-# the lagna by under half a minute of clock time.
-PLACE_TOLERANCE = 0.1
+# How far apart two places may be and still be one birth: 0.25 deg is about
+# 28 km, so a geocoder's point for the town and one for its district both
+# match. It moves the lagna by one minute of clock time at most - the same
+# chart. (0.1 was too tight: a "Mumbai" from the place search missed it.)
+PLACE_TOLERANCE = 0.25
 
 _LIMITS = {"summary": (150, 1200), "para": (80, 1000), "basis": (20, 600)}
 _TAMIL = re.compile(r"[\u0B80-\u0BFF]")
@@ -224,13 +225,17 @@ def same_birth(birth, form):
 
 def find(form):
     """The written report for these birth details, or None. The database
-    first; the shipped files if it cannot be reached. Never raises - a chart
+    first; the shipped files if it has none or cannot be reached. Never raises - a chart
     must render whatever the report store is doing."""
     try:
         import db
-        return db.find_life_report(form, PLACE_TOLERANCE)
+        found = db.find_life_report(form, PLACE_TOLERANCE)
+        if found:
+            return found
     except Exception:   # noqa: BLE001 - any database failure
         _log.exception("life report lookup failed; reading the shipped files")
+    # Not in the database (or no database): the shipped files too, so a
+    # seed that never ran cannot hide a report that ships with the code.
     for report in _files():
         if same_birth(report["birth"], form):
             return report
