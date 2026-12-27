@@ -65,6 +65,8 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `rasi_palan.py` | ~260 | Daily rasi palan: `facts(day)` (the gochar from all twelve rasis, chandrashtamam windows, peyarchis; live from the ephemeris), `check()` (the gate a written day must pass), `feed()`; CLI `facts` / `check` |
 | `rasi_palan.html` | ~330 | The Rasi Palan page (`/rasi-palan`, feed at `/rasi-palan.json`): day arrows, your-rasi pin, a card per rasi |
 | `palan/YYYY-MM-DD.json` | — | One day's written palan, en + ta, committed each morning by a scheduled task; how to write one is in `PALAN.md` |
+| `life_report.py` | ~250 | The results page's Life tab: `facts(form)` (the chart as the app computes it), `check()` (the gate a report must pass), `find()` / `seed()`; CLI `facts` / `check` |
+| `life_reports/*.json` | — | Life reports that ship with the code, en + ta; seeded into the `life_reports` table at start-up. How to write one: `LIFE_REPORT.md` |
 
 `app.py` reads these HTML files at **import time**: `chart_playground.html`
 (`PLAYGROUND_HTML`), `strength_panel.html` (`STRENGTH_PANEL_HTML`),
@@ -742,8 +744,8 @@ to the Combined view, switch language, and drag a planet on a chart.
 - **Saved people belong to accounts.** `/save` needs a signed-in user and
   writes a `Profile` (`db.save_profile`); My account lists, opens and deletes
   them. The old `BirthRecord`s stay in the admin panel.
-- **The results page has four tabs** (`data-pane` chart · gochar · marriage ·
-  strength). The dasha table and Houses Involved sit in the chart tab, right
+- **The results page has five tabs** (`data-pane` chart · gochar · marriage ·
+  strength · life). The dasha table and Houses Involved sit in the chart tab, right
   after the planet / star table. The tabs split one page, so the dasha row-tap
   still feeds boxes in other tabs; anything measured with JS must cope with a
   hidden pane.
@@ -757,3 +759,24 @@ to the Combined view, switch language, and drag a planet on a chart.
 want its user-level items available in Claude Code, reply `/import` to scan and
 list what is importable, then `/import --yes=<digest>` to apply. If `/import` is
 not available on this surface, run `claude import` from a terminal.
+
+---
+
+## Life report
+
+The Life tab shows one written reading of the chart (summary, then self,
+health, love, marriage, career, money, fame), both languages sent and the
+live one shown by `[data-lang-block]`, like the chart SVGs. `/generate`
+passes `life_report.find(form)`; `None` shows the "Not written yet" panel.
+
+Reports are rows of `db.LifeReport`, keyed by date + clock time + a place
+within `PLACE_TOLERANCE` (0.1 deg) - never by account, so the same chart
+reads the same for everyone. `seed()` runs after `init_db()` and copies
+`life_reports/*.json` in; it never overwrites a row whose `source` is not
+`seed`. `find` falls back to the files when the database is down, so a
+chart never fails on it. Running the app locally now writes this table
+(and the seeded row) into `local.db` - do not commit that.
+
+The plan for every other chart is a paid call to the Claude API: send
+`facts(form)` with `LIFE_REPORT.md` as the instructions, run `check()` on
+what comes back, store it with `save_life_report(report, source="api")`.

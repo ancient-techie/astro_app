@@ -118,7 +118,15 @@ else:
 app.config.update(SESSION_COOKIE_SECURE=IN_PRODUCTION, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                   PERMANENT_SESSION_LIFETIME=timedelta(days=30))   # a sign-in lasts a month
 
-storage.init_db()
+# Life reports that ship with the code (life_reports/) go into the database
+# once the tables exist; a database that is down only means the page reads
+# them from the files instead (life_report.find).
+import life_report  # noqa: E402
+if storage.init_db():
+    try:
+        life_report.seed()
+    except Exception:   # noqa: BLE001 - a chart must never wait on this
+        app.logger.exception("seeding life reports failed")
 
 # The side menu (nav_drawer.html): one copy, put into every HTML page on its
 # way out, standalone pages included, so no page has to carry its own links.
@@ -3318,6 +3326,21 @@ PAGE_TEMPLATE = """
   }
   .tab-pane { display: none; }
   .tab-pane.active-pane { display: block; }
+
+  /* Life report: written once per chart in both languages, both sent, the
+     live one shown - the charts' own trick, so the toggle needs no fetch. */
+  .life-report[data-lang-block] { display: none; }
+  html[data-lang="en"] .life-report[data-lang-block="en"],
+  html[data-lang="ta"] .life-report[data-lang-block="ta"] { display: block; }
+  .life-report { max-width: 760px; }
+  .life-summary { font-size: 16px; line-height: 1.7; color: var(--text); margin: 0 0 8px; }
+  .life-sec { border-top: 1px solid var(--border); padding: 18px 0 6px; }
+  .life-sec h3 { margin: 0 0 8px; color: var(--gold); font-size: 17px; }
+  .life-sec p { line-height: 1.7; margin: 0 0 10px; color: var(--text); }
+  .life-sec .life-basis { font-size: 13px; color: var(--muted); }
+  .life-empty { text-align: center; padding: 28px 16px; }
+  .life-empty p { margin: 0 0 8px; line-height: 1.6; }
+  .life-empty .life-empty-title { font-size: 17px; color: var(--gold); font-weight: 700; }
 {{ lang_switch_css | safe }}{{ theme_switch_css | safe }}
 </style>
 </head>
@@ -3505,6 +3528,8 @@ PAGE_TEMPLATE = """
                 data-pane-tab="marriage" data-i18n="res.tab_marriage">Marriage</button>
         <button type="button" class="result-tab" role="tab" aria-selected="false"
                 data-pane-tab="strength" data-i18n="st.tab_strength">Strength</button>
+        <button type="button" class="result-tab" role="tab" aria-selected="false"
+                data-pane-tab="life" data-i18n="res.tab_life">Life</button>
       </div>
 
       <div class="tab-pane active-pane" data-pane="chart">
@@ -3799,6 +3824,30 @@ PAGE_TEMPLATE = """
       <div class="tab-pane" data-pane="strength">
         <script id="strengthNatalData" type="application/json">{{ natal_positions_json | safe }}</script>
         {{ strength_panel | safe }}
+      </div>
+
+      <div class="tab-pane" data-pane="life">
+        <div class="section-title"><span data-i18n="life.title">Life report</span></div>
+        {% if life_report %}
+          {% for lang in ['en', 'ta'] %}
+          <div class="life-report" data-lang-block="{{ lang }}" lang="{{ lang }}">
+            <p class="life-summary">{{ life_report[lang].summary }}</p>
+            {% for key in life_sections %}{% set sec = life_report[lang].sections[key] %}
+            <section class="life-sec">
+              <h3 data-i18n="life.sec.{{ key }}">{{ key }}</h3>
+              {% for para in sec.paras %}<p>{{ para }}</p>{% endfor %}
+              <p class="life-basis"><span data-i18n="life.basis">Read from the chart</span>: {{ sec.basis }}</p>
+            </section>
+            {% endfor %}
+          </div>
+          {% endfor %}
+          <small class="hint" data-i18n="life.disclaimer">An astrological reading, for reflection.</small>
+        {% else %}
+          <div class="houses-box life-empty">
+            <p class="life-empty-title" data-i18n="life.empty_title">Not written yet</p>
+            <p data-i18n="life.empty_body">This chart's life report is yet to be written.</p>
+          </div>
+        {% endif %}
       </div>
 
       <script>
@@ -6395,6 +6444,7 @@ def generate():
             strength_panel=STRENGTH_PANEL_HTML,
             dasha_clock_json=ctx["dasha_clock_json"], dasha_clock=DASHA_CLOCK_HTML,
             sade_sati=ctx["sade_sati"],
+            life_report=life_report.find(form), life_sections=life_report.SECTIONS,
         )
 
     except Exception as e:
@@ -6405,6 +6455,7 @@ def generate():
             conjunctions=None, sign_conjunctions=None, playground_url=None,
             natal_positions_json="{}", strength_panel="",
             dasha_clock_json="{}", dasha_clock="",
+            life_report=None, life_sections=life_report.SECTIONS,
         )
 
 

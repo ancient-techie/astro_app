@@ -25,7 +25,7 @@ import os
 import re
 from datetime import datetime
 
-from sqlalchemy import (create_engine, text, Boolean, Column, DateTime, ForeignKey, Integer, String)
+from sqlalchemy import (create_engine, text, Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text)
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -123,6 +123,25 @@ class BirthRecord(Base):
     lng = Column(String(50))
     tz = Column(String(100))
     style = Column(String(10), default="south")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class LifeReport(Base):
+    """One chart's written life report (life_report.py): the whole report,
+    both languages, as JSON. Keyed by the birth itself, not by a person or
+    an account - the same chart reads the same whoever casts it. The place
+    is kept as numbers so a lookup can allow a little give in it."""
+    __tablename__ = "life_reports"
+
+    id = Column(Integer, primary_key=True)
+    dob = Column(String(10), nullable=False, index=True)   # "YYYY-MM-DD"
+    tob = Column(String(5), nullable=False)                # "HH:MM"
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    tz = Column(String(100))
+    content = Column(Text, nullable=False)                 # the report, as JSON
+    source = Column(String(30), default="seed")            # seed (life_reports/), or whatever wrote it
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -344,5 +363,59 @@ def delete_profile(user_id, profile_id):
         n = session.query(Profile).filter_by(user_id=user_id, id=profile_id).delete()
         session.commit()
         return bool(n)
+    finally:
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Life reports (life_report.py). Looked up by date and time, then by place
+# within a tolerance, because two geocoders never agree on a town to the
+# fourth decimal.
+# ---------------------------------------------------------------------------
+
+def _life_rows(session, dob, tob, lat, lng, tolerance):
+    rows = session.query(LifeReport).filter_by(dob=dob, tob=tob).all()
+    return [r for r in rows if abs(r.lat - lat) <= tolerance and abs(r.lng - lng) <= tolerance]
+
+
+def find_life_report(form, tolerance):
+    """The stored report for these birth details (the nearest place, if more
+    than one is in range), as the dict that was saved; None if none."""
+    import json
+    session = SessionLocal()
+    try:
+        lat, lng = float(form["lat"]), float(form["lng"])
+        rows = _life_rows(session, form["date"], form["time"], lat, lng, tolerance)
+        if not rows:
+            return None
+        rows.sort(key=lambda r: (r.lat - lat) ** 2 + (r.lng - lng) ** 2)
+        return json.loads(rows[0].content)
+    finally:
+        session.close()
+
+
+def save_life_report(report, source, replace_source=None, tolerance=0.01):
+    """Store a report for report["birth"]. A row already there for the same
+    birth is updated only when it came from `replace_source` (so start-up
+    seeding never overwrites a report written another way); returns True if
+    anything was written."""
+    import json
+    birth = report["birth"]
+    content = json.dumps(report, ensure_ascii=False, sort_keys=True)
+    session = SessionLocal()
+    try:
+        lat, lng = float(birth["lat"]), float(birth["lng"])
+        rows = _life_rows(session, birth["date"], birth["time"], lat, lng, tolerance)
+        if rows:
+            row = rows[0]
+            if row.content == content or (replace_source and row.source != replace_source):
+                return False
+            row.content, row.source, row.tz = content, source, birth.get("tz")
+            row.updated_at = datetime.utcnow()
+        else:
+            session.add(LifeReport(dob=birth["date"], tob=birth["time"], lat=lat, lng=lng,
+                                   tz=birth.get("tz"), content=content, source=source))
+        session.commit()
+        return True
     finally:
         session.close()

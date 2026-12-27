@@ -1,0 +1,71 @@
+# Writing a life report
+
+The results page's **Life** tab shows one written reading of the whole
+chart: a summary, then self, health, love, marriage, career, money and fame,
+in English and Tamil. A chart with no report shows "Not written yet".
+
+Today a report is written by hand and shipped as a file in `life_reports/`.
+The plan is a paid feature that writes one on request through the Claude API;
+this guide is meant to be that call's instructions too, so keep it accurate.
+
+## The steps
+
+```bash
+python life_report.py facts 1990-05-12 03:45 19.0760 72.8777 Asia/Kolkata Mumbai > /tmp/facts.json
+# write life_reports/<date>_<hhmm>_<place>.json from the facts (below)
+python life_report.py check life_reports/<file>.json      # must print OK
+```
+
+A file in `life_reports/` is copied into the database (`life_reports`
+table) at start-up by `life_report.seed()`, and read straight from the file
+if the database is down. Seeding inserts a missing report and refreshes one
+it wrote before; it never overwrites a row written another way (an API
+call, say).
+
+## The file
+
+```json
+{
+  "birth": {"date": "1990-05-12", "time": "03:45", "lat": 19.0760, "lng": 72.8777,
+            "tz": "Asia/Kolkata", "city": "Mumbai"},
+  "written": "2026-12-28",
+  "en": {"summary": "...",
+         "sections": {"self": {"paras": ["...", "..."], "basis": "..."}, "health": {...},
+                      "love": {...}, "marriage": {...}, "career": {...}, "money": {...}, "fame": {...}}},
+  "ta": { same shape, in Tamil }
+}
+```
+
+- `summary`: the whole chart in 3 to 5 sentences (150 to 1200 characters).
+- Each section: 1 to 4 `paras` (80 to 1000 characters each) and a `basis`
+  line (20 to 600) naming the placements the section is read from, so a
+  reader can check it against the chart tab.
+- `ta` is natural Tamil in Tamil script, using the app's own words (லக்னம்,
+  ஆட்சி, நீசம், வக்கிரம், அஸ்தங்கம், வர்கோத்தமம், மகா தசை, புக்தி,
+  ஏழரைச் சனி). `en` has no Tamil script.
+
+A report is found by the birth's date and clock time, and a place within
+0.1 degrees (`PLACE_TOLERANCE`, about 11 km), because two geocoders never
+give a town the same coordinates.
+
+## Reading the facts
+
+`facts` holds the lagna, each graha's sign, house, lordship, aspects,
+dignity, navamsa, vargottama, combustion and retrogression, the Jathagam
+checks (sevvai dosham, 7th house, Venus, Jupiter), the 3-7-11 links, every
+Mahadasha with its bhuktis, and the Sade Sati cycles. The Strength tab's
+bala is worked out in the browser and is not in the facts; quote it only if
+you read it off the page.
+
+## Tone
+
+- Every claim traces to a placement in the facts, and the `basis` line says
+  which. Two charts should read differently because their placements do.
+- Warm and practical, never fearful; a weak placement gets a sensible way
+  through it, not a threat.
+- Nothing about death, accidents with dates, or disease by name. Health is
+  areas to look after, not diagnoses; no medicines, no financial or legal
+  instructions ("be careful with lending" is fine, "buy gold" is not).
+- No remedies that cost money, no lucky numbers or colours, no gods' names
+  as promises.
+- Dates come from the dasha and Sade Sati tables, as month and year.
