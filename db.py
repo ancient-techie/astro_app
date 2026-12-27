@@ -378,6 +378,18 @@ def _life_rows(session, dob, tob, lat, lng, tolerance):
     return [r for r in rows if abs(r.lat - lat) <= tolerance and abs(r.lng - lng) <= tolerance]
 
 
+def count_life_reports():
+    """How many reports the database holds - a number only, for the
+    status check; None when the database cannot be read."""
+    session = SessionLocal()
+    try:
+        return session.query(LifeReport).count()
+    except Exception:   # noqa: BLE001
+        return None
+    finally:
+        session.close()
+
+
 def find_life_report(form, tolerance):
     """The stored report for these birth details (the nearest place, if more
     than one is in range), as the dict that was saved; None if none."""

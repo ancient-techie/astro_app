@@ -237,6 +237,15 @@ def geocode():
     })
 
 
+@app.route("/life-report-status")
+def life_report_status():
+    """Is the report store up, and how many reports does it hold? A count
+    only - no birth details - so it can be checked from outside."""
+    n = storage.count_life_reports()
+    return jsonify({"database": "down" if n is None else "ok", "reports": n,
+                    "shipped_files": len(life_report._files())})
+
+
 @app.route("/save", methods=["POST"])
 def save_details():
     """Explicit "Save details" button - stores the current form values in
