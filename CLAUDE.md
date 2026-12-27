@@ -744,8 +744,9 @@ to the Combined view, switch language, and drag a planet on a chart.
 - **Saved people belong to accounts.** `/save` needs a signed-in user and
   writes a `Profile` (`db.save_profile`); My account lists, opens and deletes
   them. The old `BirthRecord`s stay in the admin panel.
-- **The results page has five tabs** (`data-pane` chart · gochar · marriage ·
-  strength · life). The dasha table and Houses Involved sit in the chart tab, right
+- **The results page has six tabs** (`data-pane` chart · gochar · marriage ·
+  strength · life · dasa); on a phone they sit in two rows of three
+  (`ui_system.html`). The dasha table and Houses Involved sit in the chart tab, right
   after the planet / star table. The tabs split one page, so the dasha row-tap
   still feeds boxes in other tabs; anything measured with JS must cope with a
   hidden pane.
@@ -781,6 +782,13 @@ not as a file, an example or a commit message. `seed()` copies any local
 starting at once each seeded the same report. `find` falls back to the files when the database is down or has no match, so a
 chart never fails on it. Running the app locally now writes this table
 (and the seeded row) into `local.db` - do not commit that.
+
+The **Dasa** tab is the same idea a Maha Dasha at a time: `db.DashaReport`
+(`dasha_reports`), `life_report.check_dasha` / `find_dasha`, delivered
+through the same setting with `"kind": "dasha"`. Every report function in
+`db.py` takes the model (`LifeReport` by default). The page marks the dasa
+running today (`today_iso`) and writes both languages on the server, with
+`term_text`, `t_text` and the `month_year` filter.
 
 The plan for every other chart is a paid call to the Claude API: send
 `facts(form)` with `LIFE_REPORT.md` as the instructions, run `check()` on

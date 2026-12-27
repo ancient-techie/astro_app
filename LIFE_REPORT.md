@@ -77,3 +77,33 @@ you read it off the page.
 - No remedies that cost money, no lucky numbers or colours, no gods' names
   as promises.
 - Dates come from the dasha and Sade Sati tables, as month and year.
+
+## The dasha report (the Dasa tab)
+
+A second report for the same chart: a reading of each Maha Dasha, stored in
+its own table (`dasha_reports`) and sent through the same
+`LIFE_REPORT_IMPORT` setting - a report with `"kind": "dasha"` goes to that
+table, anything else is a life report. `python life_report.py check` checks
+either kind.
+
+```json
+{"kind": "dasha",
+ "birth": {"date": "1990-05-12", "time": "10:30", "lat": 19.076, "lng": 72.8777,
+           "tz": "Asia/Kolkata", "city": "Mumbai"},
+ "written": "YYYY-MM-DD",
+ "periods": [{"lord": "Saturn", "start": "YYYY-MM-DD", "end": "YYYY-MM-DD",
+              "en": {"theme": "one line", "paras": ["..."],
+                     "highlights": [{"lord": "Venus", "note": "Mon YYYY to Mon YYYY. ..."}],
+                     "basis": "..."},
+              "ta": {same, in Tamil}}]}
+```
+
+- `periods` copy the chart's own Maha Dasha dates from `facts` exactly, in
+  order (1 to 9; stop around age 80).
+- `theme` 20-200 characters; 1-3 `paras` of 80-1000; up to 4 `highlights`,
+  each a bhukti of that dasa with its dates written into the `note`
+  (40-400); `basis` 20-600, naming the dasa lord's placement, lordship and
+  aspects, plus any Sade Sati inside the dasa.
+- Read a Rahu or Ketu dasa through the graha it sits with and its sign lord.
+- The page marks the dasa running today; the text should not.
+- The tone rules above apply in full.

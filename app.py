@@ -46,6 +46,7 @@ import hmac
 import hashlib
 import json
 from datetime import timedelta
+from datetime import date as _date
 import base64
 import tempfile
 import urllib.parse
@@ -192,6 +193,26 @@ def saved_people():
 
 app.jinja_env.globals["saved_people"] = saved_people
 
+# The Dasa tab writes both languages on the server, so it needs a term, a
+# label and a month name in a language other than the page's.
+app.jinja_env.globals["term_text"] = lambda kind, key, lang: i18n.term(kind, key, lang)
+app.jinja_env.globals["t_text"] = lambda key, lang: i18n.t(key, lang)
+_MONTHS = {
+    "en": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    "ta": ["ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை", "ஆகஸ்ட்",
+           "செப்டம்பர்", "அக்டோபர்", "நவம்பர்", "டிசம்பர்"],
+}
+
+
+def _month_year(iso, lang="en"):
+    try:
+        return "%s %s" % (_MONTHS.get(lang, _MONTHS["en"])[int(iso[5:7]) - 1], iso[:4])
+    except (TypeError, ValueError, IndexError):
+        return iso
+
+
+app.jinja_env.filters["month_year"] = _month_year
+
 # Password for the /admin panel. With ADMIN_PASSWORD unset, a local run keeps
 # the old "admin" for convenience, but the live site switches the admin login
 # off: a guessable password on a public site is worse than no login at all.
@@ -251,6 +272,7 @@ def life_report_status():
     only - no birth details - so it can be checked from outside."""
     n = storage.count_life_reports()
     return jsonify({"database": "down" if n is None else "ok", "reports": n,
+                    "dasha_reports": storage.count_life_reports(storage.DashaReport),
                     "shipped_files": len(life_report._files())})
 
 
@@ -3356,6 +3378,26 @@ PAGE_TEMPLATE = """
   .life-sec p { line-height: 1.7; margin: 0 0 10px; color: var(--text); }
   .life-sec .life-basis { font-size: 13px; color: var(--muted); }
   .life-empty { text-align: center; padding: 28px 16px; }
+  /* The Dasa tab: one block a Maha Dasha, a gold rule at its edge; the one
+     running today is marked. */
+  .dasa-report[data-lang-block] { display: none; }
+  html[data-lang="en"] .dasa-report[data-lang-block="en"],
+  html[data-lang="ta"] .dasa-report[data-lang-block="ta"] { display: block; }
+  .dasa-report { max-width: 760px; }
+  .dasa-period { border-left: 3px solid var(--border); padding: 4px 0 4px 16px; margin: 0 0 26px; }
+  .dasa-period.is-now { border-left-color: var(--gold); }
+  .dasa-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; }
+  .dasa-head h3 { margin: 0; color: var(--gold); font-size: 18px; }
+  .dasa-dates { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dasa-now { font-size: 12px; font-weight: 700; color: var(--on-primary); background: var(--primary-grad);
+              border-radius: 999px; padding: 1px 9px; }
+  .dasa-theme { font-weight: 700; margin: 6px 0 8px; color: var(--text); }
+  .dasa-period p { line-height: 1.7; margin: 0 0 10px; color: var(--text); }
+  .dasa-hl { list-style: none; margin: 4px 0 10px; padding: 0; }
+  .dasa-hl li { margin: 0 0 8px; line-height: 1.6; }
+  .dasa-hl b { color: var(--gold); }
+  .dasa-basis { font-size: 13px; color: var(--muted); }
+  .dasa-period, .life-sec { scroll-margin-top: 170px; }   /* clear of the sticky bar and tabs */
   .life-empty p { margin: 0 0 8px; line-height: 1.6; }
   .life-empty .life-empty-title { font-size: 17px; color: var(--gold); font-weight: 700; }
 {{ lang_switch_css | safe }}{{ theme_switch_css | safe }}
@@ -3547,6 +3589,8 @@ PAGE_TEMPLATE = """
                 data-pane-tab="strength" data-i18n="st.tab_strength">Strength</button>
         <button type="button" class="result-tab" role="tab" aria-selected="false"
                 data-pane-tab="life" data-i18n="res.tab_life">Life</button>
+        <button type="button" class="result-tab" role="tab" aria-selected="false"
+                data-pane-tab="dasa" data-i18n="res.tab_dasa">Dasa</button>
       </div>
 
       <div class="tab-pane active-pane" data-pane="chart">
@@ -3863,6 +3907,42 @@ PAGE_TEMPLATE = """
           <div class="houses-box life-empty">
             <p class="life-empty-title" data-i18n="life.empty_title">Not written yet</p>
             <p data-i18n="life.empty_body">This chart's life report is yet to be written.</p>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="tab-pane" data-pane="dasa">
+        <div class="section-title"><span data-i18n="dasa.title">Dasa report</span></div>
+        {% if dasha_report %}
+          {% for lang in ['en', 'ta'] %}
+          <div class="dasa-report" data-lang-block="{{ lang }}" lang="{{ lang }}">
+            {% for p in dasha_report.periods %}{% set b = p[lang] %}
+            {% set now = p.start <= today_iso < p.end %}
+            <section class="dasa-period{% if now %} is-now{% endif %}">
+              <div class="dasa-head">
+                <h3>{{ term_text('planet', p.lord, lang) }} {{ t_text('dasa.maha', lang) }}</h3>
+                <span class="dasa-dates">{{ p.start | month_year(lang) }} &ndash; {{ p.end | month_year(lang) }}</span>
+                {% if now %}<span class="dasa-now">{{ t_text('dasa.now', lang) }}</span>{% endif %}
+              </div>
+              <p class="dasa-theme">{{ b.theme }}</p>
+              {% for para in b.paras %}<p>{{ para }}</p>{% endfor %}
+              {% if b.highlights %}
+              <ul class="dasa-hl">
+                {% for h in b.highlights %}
+                <li><b>{{ term_text('planet', h.lord, lang) }} {{ t_text('dasa.bhukti', lang) }}:</b> {{ h.note }}</li>
+                {% endfor %}
+              </ul>
+              {% endif %}
+              <p class="dasa-basis">{{ t_text('life.basis', lang) }}: {{ b.basis }}</p>
+            </section>
+            {% endfor %}
+          </div>
+          {% endfor %}
+          <small class="hint" data-i18n="life.disclaimer">An astrological reading, for reflection.</small>
+        {% else %}
+          <div class="houses-box life-empty">
+            <p class="life-empty-title" data-i18n="life.empty_title">Not written yet</p>
+            <p data-i18n="dasa.empty_body">This chart's dasa report is yet to be written.</p>
           </div>
         {% endif %}
       </div>
@@ -6462,6 +6542,7 @@ def generate():
             dasha_clock_json=ctx["dasha_clock_json"], dasha_clock=DASHA_CLOCK_HTML,
             sade_sati=ctx["sade_sati"],
             life_report=life_report.find(form), life_sections=life_report.SECTIONS,
+            dasha_report=life_report.find_dasha(form), today_iso=_date.today().isoformat(),
         )
 
     except Exception as e:
@@ -6473,6 +6554,7 @@ def generate():
             natal_positions_json="{}", strength_panel="",
             dasha_clock_json="{}", dasha_clock="",
             life_report=None, life_sections=life_report.SECTIONS,
+            dasha_report=None, today_iso="",
         )
 
 

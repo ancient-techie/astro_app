@@ -184,6 +184,88 @@ def check(report):
     return errs
 
 
+# ---------------------------------------------------------------------------
+# The dasha report (the Dasa tab): a reading of each Maha Dasha
+# ---------------------------------------------------------------------------
+#   {"kind": "dasha", "birth": {...}, "written": "...",
+#    "periods": [{"lord": "Saturn", "start": "YYYY-MM-DD", "end": "YYYY-MM-DD",
+#                 "en": {"theme": "...", "paras": ["..."],
+#                        "highlights": [{"lord": "Venus", "note": "..."}], "basis": "..."},
+#                 "ta": {same, in Tamil}}, ...]}
+# Periods follow the chart's own dasha table, in order; a highlight is one
+# bhukti worth naming, its dates written into the note.
+
+GRAHAS = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"]
+_DASHA_LIMITS = {"theme": (20, 200), "para": (80, 1000), "note": (40, 400), "basis": (20, 600)}
+
+
+def _lang_ok(text, lang):
+    if lang == "ta":
+        return len(_TAMIL.findall(text)) >= len(text) * 0.4
+    return not _TAMIL.search(text)
+
+
+def check_dasha(report):
+    """Problems with a dasha report, as a list of strings; [] means fit."""
+    errs = []
+    if not isinstance(report, dict) or report.get("kind") != "dasha":
+        return ['not a dasha report (kind must be "dasha")']
+    birth = report.get("birth")
+    if not isinstance(birth, dict) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(birth.get("date", ""))) \
+            or not re.fullmatch(r"\d{2}:\d{2}", str(birth.get("time", ""))) or not birth.get("tz"):
+        errs.append("birth must hold date, time, lat, lng, tz")
+    periods = report.get("periods")
+    if not isinstance(periods, list) or not 1 <= len(periods) <= 9:
+        return errs + ["periods must be a list of 1-9 Maha Dashas"]
+    fit = lambda t, k: isinstance(t, str) and _DASHA_LIMITS[k][0] <= len(t.strip()) <= _DASHA_LIMITS[k][1]
+    for i, p in enumerate(periods):
+        where = "periods[%d]" % i
+        if p.get("lord") not in GRAHAS:
+            errs.append(where + ".lord must be a graha")
+        for k in ("start", "end"):
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(p.get(k, ""))):
+                errs.append("%s.%s must be YYYY-MM-DD" % (where, k))
+        for lang in LANGS:
+            b = p.get(lang)
+            if not isinstance(b, dict):
+                errs.append("%s.%s is missing" % (where, lang))
+                continue
+            texts = []
+            for k in ("theme", "basis"):
+                if not fit(b.get(k), k):
+                    errs.append("%s.%s.%s must be %d-%d characters" % ((where, lang, k) + _DASHA_LIMITS[k]))
+                else:
+                    texts.append(b[k])
+            paras = b.get("paras")
+            if not isinstance(paras, list) or not 1 <= len(paras) <= 3 or not all(fit(x, "para") for x in paras):
+                errs.append("%s.%s.paras must be 1-3 paragraphs of %d-%d characters" % ((where, lang) + _DASHA_LIMITS["para"]))
+            else:
+                texts += paras
+            hl = b.get("highlights", [])
+            if not isinstance(hl, list) or len(hl) > 4:
+                errs.append("%s.%s.highlights must be a list of at most 4" % (where, lang))
+            else:
+                for h in hl:
+                    if not isinstance(h, dict) or h.get("lord") not in GRAHAS or not fit(h.get("note"), "note"):
+                        errs.append("%s.%s.highlights: each needs a graha lord and a note of %d-%d characters"
+                                    % ((where, lang) + _DASHA_LIMITS["note"]))
+                        break
+                    texts.append(h["note"])
+            if not all(_lang_ok(t, lang) for t in texts):
+                errs.append("%s.%s is not all in %s" % (where, lang, "Tamil" if lang == "ta" else "English"))
+    return errs
+
+
+def find_dasha(form):
+    """The dasha report for these birth details, or None. Never raises."""
+    try:
+        import db
+        return db.find_life_report(form, PLACE_TOLERANCE, db.DashaReport)
+    except Exception:   # noqa: BLE001
+        _log.exception("dasha report lookup failed")
+        return None
+
+
 def _fits(text, kind):
     lo, hi = _LIMITS[kind]
     return lo <= len(text.strip()) <= hi
@@ -267,14 +349,18 @@ def import_from_env(value):
         reports = [reports]
     stored = refused = 0
     for report in reports:
-        problems = check(report)
+        # A dasha report says so ("kind": "dasha"); anything else is a life report.
+        dasha = isinstance(report, dict) and report.get("kind") == "dasha"
+        problems = check_dasha(report) if dasha else check(report)
         if problems:
             _log.warning("LIFE_REPORT_IMPORT: a report fails check: %s", "; ".join(problems[:3]))
             refused += 1
             continue
-        if db.save_life_report(report, source="import", replace_source="import"):
+        model = db.DashaReport if dasha else db.LifeReport
+        if db.save_life_report(report, source="import", replace_source="import", model=model):
             stored += 1
     db.dedupe_life_reports()
+    db.dedupe_life_reports(db.DashaReport)
     return stored, refused
 
 
@@ -288,7 +374,8 @@ if __name__ == "__main__":
         print(json.dumps(facts(form), ensure_ascii=False, indent=1, default=str))
     elif args[:1] == ["check"] and len(args) == 2:
         with open(args[1], encoding="utf-8") as fh:
-            problems = check(json.load(fh))
+            data = json.load(fh)
+            problems = check_dasha(data) if isinstance(data, dict) and data.get("kind") == "dasha" else check(data)
         print("\n".join(problems) if problems else "OK")
         sys.exit(1 if problems else 0)
     else:

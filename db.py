@@ -373,18 +373,39 @@ def delete_profile(user_id, profile_id):
 # fourth decimal.
 # ---------------------------------------------------------------------------
 
-def _life_rows(session, dob, tob, lat, lng, tolerance):
-    rows = session.query(LifeReport).filter_by(dob=dob, tob=tob).all()
+class DashaReport(Base):
+    """One chart's dasha report (the results page's Dasa tab): a reading of
+    each Maha Dasha, both languages, as JSON. Keyed and stored exactly like
+    LifeReport, so every report function below takes either model."""
+    __tablename__ = "dasha_reports"
+
+    id = Column(Integer, primary_key=True)
+    dob = Column(String(10), nullable=False, index=True)
+    tob = Column(String(5), nullable=False)
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    tz = Column(String(100))
+    content = Column(Text, nullable=False)
+    source = Column(String(30), default="seed")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+REPORT_MODELS = {"life": LifeReport, "dasha": DashaReport}
+
+
+def _life_rows(session, dob, tob, lat, lng, tolerance, model=LifeReport):
+    rows = session.query(model).filter_by(dob=dob, tob=tob).all()
     return [r for r in rows if abs(r.lat - lat) <= tolerance and abs(r.lng - lng) <= tolerance]
 
 
-def dedupe_life_reports():
+def dedupe_life_reports(model=LifeReport):
     """One row per birth: several server instances starting at once can
     each seed the same report. Keeps a row written another way (an import,
     an API call) over a seeded one, else the oldest; returns rows removed."""
     session = SessionLocal()
     try:
-        rows = session.query(LifeReport).order_by(LifeReport.id).all()
+        rows = session.query(model).order_by(model.id).all()
         keep, removed = {}, 0
         for r in sorted(rows, key=lambda r: (r.source == "seed", r.id)):
             key = (r.dob, r.tob, round(r.lat, 2), round(r.lng, 2))
@@ -399,13 +420,13 @@ def dedupe_life_reports():
         session.close()
 
 
-def count_life_reports():
+def count_life_reports(model=LifeReport):
     """Counts only, for the status check: rows, distinct births (date, time
     and place to 0.01 deg) and rows per source; None when the database
     cannot be read."""
     session = SessionLocal()
     try:
-        rows = session.query(LifeReport.dob, LifeReport.tob, LifeReport.lat, LifeReport.lng, LifeReport.source).all()
+        rows = session.query(model.dob, model.tob, model.lat, model.lng, model.source).all()
     except Exception:   # noqa: BLE001
         return None
     finally:
@@ -417,14 +438,14 @@ def count_life_reports():
     return {"rows": len(rows), "births": len(births), "sources": sources}
 
 
-def find_life_report(form, tolerance):
+def find_life_report(form, tolerance, model=LifeReport):
     """The stored report for these birth details (the nearest place, if more
     than one is in range), as the dict that was saved; None if none."""
     import json
     session = SessionLocal()
     try:
         lat, lng = float(form["lat"]), float(form["lng"])
-        rows = _life_rows(session, form["date"], form["time"], lat, lng, tolerance)
+        rows = _life_rows(session, form["date"], form["time"], lat, lng, tolerance, model)
         if not rows:
             return None
         rows.sort(key=lambda r: (r.lat - lat) ** 2 + (r.lng - lng) ** 2)
@@ -433,7 +454,7 @@ def find_life_report(form, tolerance):
         session.close()
 
 
-def save_life_report(report, source, replace_source=None, tolerance=0.01):
+def save_life_report(report, source, replace_source=None, tolerance=0.01, model=LifeReport):
     """Store a report for report["birth"]. A row already there for the same
     birth is updated only when it came from `replace_source` (so start-up
     seeding never overwrites a report written another way); returns True if
@@ -444,7 +465,7 @@ def save_life_report(report, source, replace_source=None, tolerance=0.01):
     session = SessionLocal()
     try:
         lat, lng = float(birth["lat"]), float(birth["lng"])
-        rows = _life_rows(session, birth["date"], birth["time"], lat, lng, tolerance)
+        rows = _life_rows(session, birth["date"], birth["time"], lat, lng, tolerance, model)
         if rows:
             row = rows[0]
             if row.content == content or (replace_source and row.source != replace_source):
@@ -452,7 +473,7 @@ def save_life_report(report, source, replace_source=None, tolerance=0.01):
             row.content, row.source, row.tz = content, source, birth.get("tz")
             row.updated_at = datetime.utcnow()
         else:
-            session.add(LifeReport(dob=birth["date"], tob=birth["time"], lat=lat, lng=lng,
+            session.add(model(dob=birth["date"], tob=birth["time"], lat=lat, lng=lng,
                                    tz=birth.get("tz"), content=content, source=source))
         session.commit()
         return True

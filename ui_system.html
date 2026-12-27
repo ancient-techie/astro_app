@@ -341,6 +341,12 @@
   .result-tab:hover { color: var(--ds-ink) !important; background: var(--ds-gold-softer) !important; }
   .result-tab.active-tab { background: var(--ds-gold-fill) !important; color: var(--ds-on-gold) !important; font-weight: 700 !important; box-shadow: var(--ds-shadow-1) !important; }
   @media (max-width: 400px) { .result-tab { font-size: var(--ds-fs-sm) !important; padding: 0 4px !important; } }
+  /* Six tabs do not fit one row of a phone without cutting their names
+     (Tamil most of all): two rows of three, every name whole. */
+  @media (max-width: 520px) {
+    .result-tabs { display: grid !important; grid-template-columns: repeat(3, 1fr); }
+    .result-tab { font-size: var(--ds-fs-md) !important; padding: 0 6px !important; }
+  }
 
   /* ── pills, chips, tags, badges ───────────────────────────────────── */
   .meta-pill {
