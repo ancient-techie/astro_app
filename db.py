@@ -379,15 +379,21 @@ def _life_rows(session, dob, tob, lat, lng, tolerance):
 
 
 def count_life_reports():
-    """How many reports the database holds - a number only, for the
-    status check; None when the database cannot be read."""
+    """Counts only, for the status check: rows, distinct births (date, time
+    and place to 0.01 deg) and rows per source; None when the database
+    cannot be read."""
     session = SessionLocal()
     try:
-        return session.query(LifeReport).count()
+        rows = session.query(LifeReport.dob, LifeReport.tob, LifeReport.lat, LifeReport.lng, LifeReport.source).all()
     except Exception:   # noqa: BLE001
         return None
     finally:
         session.close()
+    births = {(r.dob, r.tob, round(r.lat, 2), round(r.lng, 2)) for r in rows}
+    sources = {}
+    for r in rows:
+        sources[r.source or "?"] = sources.get(r.source or "?", 0) + 1
+    return {"rows": len(rows), "births": len(births), "sources": sources}
 
 
 def find_life_report(form, tolerance):
