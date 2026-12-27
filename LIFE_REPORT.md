@@ -4,29 +4,37 @@ The results page's **Life** tab shows one written reading of the whole
 chart: a summary, then self, health, love, marriage, career, money and fame,
 in English and Tamil. A chart with no report shows "Not written yet".
 
-Today a report is written by hand and shipped as a file in `life_reports/`.
-The plan is a paid feature that writes one on request through the Claude API;
-this guide is meant to be that call's instructions too, so keep it accurate.
+Today a report is written by hand. The plan is a paid feature that writes
+one on request through the Claude API; this guide is meant to be that call's
+instructions too, so keep it accurate.
+
+**A report never goes into the repository.** It is a reading of a real
+person's birth, so it lives only in the database (`life_reports` table).
+Examples here use the project's test chart, never a real person's.
 
 ## The steps
 
 ```bash
-python life_report.py facts 1990-05-12 03:45 19.0760 72.8777 Asia/Kolkata Mumbai > /tmp/facts.json
-# write life_reports/<date>_<hhmm>_<place>.json from the facts (below)
-python life_report.py check life_reports/<file>.json      # must print OK
+python life_report.py facts 1990-05-12 10:30 19.0760 72.8777 Asia/Kolkata Mumbai > /tmp/facts.json
+# write the report (below) outside the repository, then
+python life_report.py check /tmp/report.json              # must print OK
+# pack it - one report or a JSON list of them
+python -c "import gzip,base64,sys; print(base64.b64encode(gzip.compress(open(sys.argv[1],'rb').read())).decode())" /tmp/report.json
 ```
 
-A file in `life_reports/` is copied into the database (`life_reports`
-table) at start-up by `life_report.seed()`, and read straight from the file
-if the database is down. Seeding inserts a missing report and refreshes one
-it wrote before; it never overwrites a row written another way (an API
-call, say).
+Put that text in the Vercel setting `LIFE_REPORT_IMPORT` (Sensitive,
+Production) and redeploy: at start-up `life_report.import_from_env` checks
+each report and stores it with source `import`. Confirm at
+`/life-report-status` (counts only), then set the setting to `done`.
+
+`life_reports/*.json` is git-ignored; a file there still seeds a local
+database, which is handy for trying a report out.
 
 ## The file
 
 ```json
 {
-  "birth": {"date": "1990-05-12", "time": "03:45", "lat": 19.0760, "lng": 72.8777,
+  "birth": {"date": "1990-05-12", "time": "10:30", "lat": 19.076, "lng": 72.8777,
             "tz": "Asia/Kolkata", "city": "Mumbai"},
   "written": "2026-12-28",
   "en": {"summary": "...",

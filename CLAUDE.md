@@ -66,7 +66,7 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `rasi_palan.html` | ~330 | The Rasi Palan page (`/rasi-palan`, feed at `/rasi-palan.json`): day arrows, your-rasi pin, a card per rasi |
 | `palan/YYYY-MM-DD.json` | — | One day's written palan, en + ta, committed each morning by a scheduled task; how to write one is in `PALAN.md` |
 | `life_report.py` | ~250 | The results page's Life tab: `facts(form)` (the chart as the app computes it), `check()` (the gate a report must pass), `find()` / `seed()`; CLI `facts` / `check` |
-| `life_reports/*.json` | — | Life reports that ship with the code, en + ta; seeded into the `life_reports` table at start-up. How to write one: `LIFE_REPORT.md` |
+| `life_reports/*.json` | — | Git-ignored: a report is a reading of a real person's birth, so it reaches the database through the `LIFE_REPORT_IMPORT` setting, never the repo. A local file still seeds a local database. How to write one: `LIFE_REPORT.md` |
 
 `app.py` reads these HTML files at **import time**: `chart_playground.html`
 (`PLAYGROUND_HTML`), `strength_panel.html` (`STRENGTH_PANEL_HTML`),
@@ -771,9 +771,14 @@ passes `life_report.find(form)`; `None` shows the "Not written yet" panel.
 
 Reports are rows of `db.LifeReport`, keyed by date + clock time + a place
 within `PLACE_TOLERANCE` (0.25 deg) - never by account, so the same chart
-reads the same for everyone. `seed()` runs after `init_db()` and copies
-`life_reports/*.json` in; it never overwrites a row whose `source` is not
-`seed`. `find` falls back to the files when the database is down or has no match, so a
+reads the same for everyone. A report arrives through the Sensitive
+Vercel setting `LIFE_REPORT_IMPORT` (base64 of gzipped JSON, read once at
+start-up by `import_from_env`, then set to `done`); `/life-report-status`
+shows counts only. Never put a real person's birth details in the repo -
+not as a file, an example or a commit message. `seed()` copies any local
+`life_reports/*.json` in and never overwrites a row whose `source` is not
+`seed`; both end with `dedupe_life_reports()`, because several instances
+starting at once each seeded the same report. `find` falls back to the files when the database is down or has no match, so a
 chart never fails on it. Running the app locally now writes this table
 (and the seeded row) into `local.db` - do not commit that.
 

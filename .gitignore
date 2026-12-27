@@ -3,3 +3,6 @@ __pycache__/
 # The local development database holds real people's birth details:
 # it stays on the machine and never goes into this public repository.
 local.db
+# Life reports are readings of real people's births: they reach the database
+# through the LIFE_REPORT_IMPORT setting, never this repository.
+life_reports/*.json

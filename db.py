@@ -378,6 +378,27 @@ def _life_rows(session, dob, tob, lat, lng, tolerance):
     return [r for r in rows if abs(r.lat - lat) <= tolerance and abs(r.lng - lng) <= tolerance]
 
 
+def dedupe_life_reports():
+    """One row per birth: several server instances starting at once can
+    each seed the same report. Keeps a row written another way (an import,
+    an API call) over a seeded one, else the oldest; returns rows removed."""
+    session = SessionLocal()
+    try:
+        rows = session.query(LifeReport).order_by(LifeReport.id).all()
+        keep, removed = {}, 0
+        for r in sorted(rows, key=lambda r: (r.source == "seed", r.id)):
+            key = (r.dob, r.tob, round(r.lat, 2), round(r.lng, 2))
+            if key in keep:
+                session.delete(r)
+                removed += 1
+            else:
+                keep[key] = r.id
+        session.commit()
+        return removed
+    finally:
+        session.close()
+
+
 def count_life_reports():
     """Counts only, for the status check: rows, distinct births (date, time
     and place to 0.01 deg) and rows per source; None when the database

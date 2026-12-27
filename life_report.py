@@ -14,11 +14,12 @@ Two halves, kept apart the way rasi_palan.py keeps them:
   `check()` is the gate it must pass before it is stored or shown.
 
 Reports live in the database (db.LifeReport), found by the birth details
-with a little give in the place (see `find`). Files in life_reports/ are
-the reports that ship with the code: `seed()` copies them into the database
-at start-up, and `find` falls back to them when the database is down.
+with a little give in the place (see `find`). A report reaches it through
+the LIFE_REPORT_IMPORT setting (`import_from_env`), never as a file in the
+repository: it is a reading of a real person's birth. Files in
+life_reports/ (git-ignored) still seed a local database.
 
-    python life_report.py facts 1990-05-12 03:45 19.0760 72.8777 Asia/Kolkata
+    python life_report.py facts 1990-05-12 10:30 19.0760 72.8777 Asia/Kolkata
     python life_report.py check life_reports/<file>.json
 """
 
@@ -36,7 +37,7 @@ REPORT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "life_repo
 # How far apart two places may be and still be one birth: 0.25 deg is about
 # 28 km, so a geocoder's point for the town and one for its district both
 # match. It moves the lagna by one minute of clock time at most - the same
-# chart. (0.1 was too tight: a "Mumbai" from the place search missed it.)
+# chart. (0.1 was too tight: a town picked in the place search missed its report.)
 PLACE_TOLERANCE = 0.25
 
 _LIMITS = {"summary": (150, 1200), "para": (80, 1000), "basis": (20, 600)}
@@ -245,10 +246,36 @@ def find(form):
 def seed():
     """Copy the shipped reports into the database: insert one that is not
     there, refresh one the files wrote earlier if its text has changed, and
-    leave alone any row that came from somewhere else."""
+    leave alone any row that came from somewhere else. Then one row per
+    birth, however many instances seeded at once."""
     import db
     for report in _files():
         db.save_life_report(report, source="seed", replace_source="seed")
+    db.dedupe_life_reports()
+
+
+def import_from_env(value):
+    """Reports handed over in the LIFE_REPORT_IMPORT setting - base64 of
+    gzipped JSON, one report or a list - stored as source "import". This is
+    how a report reaches the database without a file in the repository: a
+    report is someone's reading of their own birth. Returns (stored, refused)."""
+    import base64
+    import gzip
+    import db
+    reports = json.loads(gzip.decompress(base64.b64decode(value)).decode("utf-8"))
+    if isinstance(reports, dict):
+        reports = [reports]
+    stored = refused = 0
+    for report in reports:
+        problems = check(report)
+        if problems:
+            _log.warning("LIFE_REPORT_IMPORT: a report fails check: %s", "; ".join(problems[:3]))
+            refused += 1
+            continue
+        if db.save_life_report(report, source="import", replace_source="import"):
+            stored += 1
+    db.dedupe_life_reports()
+    return stored, refused
 
 
 if __name__ == "__main__":

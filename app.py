@@ -127,6 +127,14 @@ if storage.init_db():
         life_report.seed()
     except Exception:   # noqa: BLE001 - a chart must never wait on this
         app.logger.exception("seeding life reports failed")
+    # Reports handed over in a Sensitive Vercel setting (see import_from_env);
+    # once stored, the setting is set back to "done".
+    _lr_import = os.environ.get("LIFE_REPORT_IMPORT", "").strip()
+    if _lr_import and _lr_import != "done":
+        try:
+            print("LIFE_REPORT_IMPORT: stored %d, refused %d" % life_report.import_from_env(_lr_import))
+        except Exception:   # noqa: BLE001
+            app.logger.exception("LIFE_REPORT_IMPORT could not be read")
 
 # The side menu (nav_drawer.html): one copy, put into every HTML page on its
 # way out, standalone pages included, so no page has to carry its own links.
