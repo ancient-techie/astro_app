@@ -1,0 +1,280 @@
+<!--
+  The Ask tab: a chat about the chart on screen. Injected into PAGE_TEMPLATE
+  as {{ ask_panel | safe }}, so Jinja never re-parses it.
+
+  The page posts to POST /ask:
+    {birth: <the form, as gocharBirthData>, question, lang,
+     history: [{role: "user" | "reader", text}]}
+  and reads back:
+    200 {answer, basis?, credits_left?}
+    503 {reason: "not_configured"}   - answers are not switched on yet
+    402 {reason: "no_credits"}       - free questions used up
+    401 {reason: "signin"}           - only signed-in users may ask
+  Anything else shows a "try again" line. The history lives in this page
+  only: nothing is kept in the browser after it closes.
+-->
+<style>
+  #askPanel { max-width: 760px; margin: 0 auto; }
+  #askPanel .ask-card {
+    display: flex; flex-direction: column; gap: var(--ds-4, 16px);
+  }
+  #askPanel .ask-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-3, 12px); }
+  #askPanel .ask-lede { margin: 0; color: var(--ds-ink-2); font-size: var(--ds-fs-md, 15px); line-height: 1.5; }
+  #askPanel .ask-pill {
+    flex: none; display: inline-flex; align-items: center; gap: 6px;
+    min-height: 32px; padding: 0 12px; border-radius: var(--ds-r-pill, 999px);
+    background: var(--ds-gold-soft); color: var(--ds-gold);
+    border: 1px solid var(--ds-border-strong);
+    font-size: 13px; font-weight: 700; white-space: nowrap;
+  }
+  #askPanel .ask-pill .ico { width: 15px; height: 15px; }
+
+  #askPanel .ask-thread {
+    display: flex; flex-direction: column; gap: var(--ds-3, 12px);
+    min-height: 260px; padding: var(--ds-4, 16px);
+    background: var(--ds-surface-2); border: 1px solid var(--ds-hairline);
+    border-radius: var(--ds-r-lg, 16px);
+  }
+  #askPanel .ask-empty { margin: auto 0; text-align: center; }
+  #askPanel .ask-empty-icon {
+    width: 44px; height: 44px; margin: 0 auto var(--ds-3, 12px);
+    display: grid; place-items: center; border-radius: 50%;
+    background: var(--ds-gold-soft); color: var(--ds-gold);
+  }
+  #askPanel .ask-empty-icon .ico { width: 22px; height: 22px; }
+  #askPanel .ask-try { margin: 0 0 var(--ds-3, 12px); color: var(--ds-ink-3); font-size: 13px; font-weight: 600; }
+  #askPanel .ask-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ds-2, 8px); }
+  #askPanel .ask-chip {
+    min-height: 40px; padding: 8px 14px; border-radius: var(--ds-r-md, 12px);
+    background: var(--ds-surface); color: var(--ds-ink);
+    border: 1px solid var(--ds-border-strong);
+    font: 600 14px/1.35 var(--ds-font-ui, inherit); text-align: left; cursor: pointer;
+    transition: background var(--ds-fast, 120ms) var(--ds-ease, ease), border-color var(--ds-fast, 120ms);
+  }
+  #askPanel .ask-chip:hover { background: var(--ds-gold-softer); border-color: var(--ds-gold); }
+
+  #askPanel .ask-msg { display: flex; flex-direction: column; max-width: 86%; gap: 4px; }
+  #askPanel .ask-msg.is-user { align-self: flex-end; align-items: flex-end; }
+  #askPanel .ask-msg.is-reader { align-self: flex-start; }
+  #askPanel .ask-who { font-size: 12px; font-weight: 700; color: var(--ds-ink-3); padding: 0 4px; }
+  #askPanel .ask-bubble {
+    padding: 10px 14px; border-radius: 16px; line-height: 1.55;
+    font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #askPanel .is-user .ask-bubble {
+    background: var(--ds-gold-fill); color: var(--ds-on-gold);
+    border-bottom-right-radius: 6px;
+  }
+  #askPanel .is-reader .ask-bubble {
+    background: var(--ds-surface); color: var(--ds-ink);
+    border: 1px solid var(--ds-border); border-bottom-left-radius: 6px;
+  }
+  #askPanel .is-note .ask-bubble { background: var(--ds-info-bg); border-color: transparent; color: var(--ds-ink); }
+  #askPanel .is-error .ask-bubble { background: var(--ds-danger-bg); border-color: transparent; color: var(--ds-ink); }
+  #askPanel .ask-basis { margin: 6px 0 0; font-size: 13px; color: var(--ds-ink-3); }
+
+  #askPanel .ask-dots { display: inline-flex; gap: 5px; align-items: center; height: 20px; }
+  #askPanel .ask-dots i {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--ds-ink-3);
+    animation: ask-blink 1.1s infinite ease-in-out;
+  }
+  #askPanel .ask-dots i:nth-child(2) { animation-delay: .15s; }
+  #askPanel .ask-dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes ask-blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #askPanel .ask-dots i { animation: none; opacity: .6; } }
+
+  #askPanel .ask-composer {
+    display: flex; align-items: flex-end; gap: var(--ds-2, 8px);
+    /* Stays in reach while a long thread scrolls; the page colour behind it
+       keeps the messages from showing through. */
+    position: sticky; bottom: 0; z-index: 5;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--ds-bg);
+  }
+  #askPanel .ask-composer textarea {
+    flex: 1 1 auto; min-width: 0; resize: none; margin: 0;
+    max-height: 140px; padding: 11px 14px; line-height: 1.4;
+  }
+  #askPanel .ask-send {
+    flex: none; width: 44px; height: 44px; border-radius: 12px; border: 0; cursor: pointer;
+    display: grid; place-items: center;
+    background: var(--ds-gold-fill); color: var(--ds-on-gold);
+  }
+  #askPanel .ask-send:disabled { opacity: .45; cursor: default; }
+  #askPanel .ask-send svg { width: 20px; height: 20px; }
+  #askPanel .ask-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: -16px; padding: 0 4px; }
+  #askPanel .ask-note, #askPanel .ask-count { margin: 0; font-size: 12px; color: var(--ds-ink-3); }
+  #askPanel .ask-count { flex: none; font-variant-numeric: tabular-nums; }
+  #askPanel .ask-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+
+<div id="askPanel">
+  <div class="section-title"><span data-i18n="ask.title">Ask about this chart</span></div>
+  <div class="ask-card">
+    <div class="ask-top">
+      <p class="ask-lede" data-i18n="ask.lede">Ask in your own words. The answer is read from this chart: its dasa, gochar and bala.</p>
+      <span class="ask-pill" id="askPill">
+        <svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>
+        <span id="askPillText" data-i18n="ask.soon_badge">Coming soon</span>
+      </span>
+    </div>
+
+    <div class="ask-thread" id="askThread" role="log" aria-live="polite" data-i18n-attr="aria-label:ask.thread">
+      <div class="ask-empty" id="askEmpty">
+        <div class="ask-empty-icon"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg></div>
+        <p class="ask-try" data-i18n="ask.try">Try one of these</p>
+        <div class="ask-chips">
+          <button type="button" class="ask-chip" data-ask-q="ask.q.marriage" data-i18n="ask.q.marriage">When is a good time for marriage?</button>
+          <button type="button" class="ask-chip" data-ask-q="ask.q.career" data-i18n="ask.q.career">How will my career go in this dasa?</button>
+          <button type="button" class="ask-chip" data-ask-q="ask.q.gochar" data-i18n="ask.q.gochar">What does the current gochar mean for me?</button>
+          <button type="button" class="ask-chip" data-ask-q="ask.q.strong" data-i18n="ask.q.strong">Which graha is strongest in my chart?</button>
+        </div>
+      </div>
+    </div>
+
+    <form class="ask-composer" id="askForm" autocomplete="off">
+      <label class="ask-sr" for="askInput" data-i18n="ask.label">Your question</label>
+      <textarea id="askInput" rows="1" maxlength="500"
+                data-i18n-attr="placeholder:ask.placeholder" placeholder="Type your question…"></textarea>
+      <button type="submit" class="ask-send" id="askSend" disabled data-i18n-attr="aria-label:ask.send" aria-label="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </form>
+    <div class="ask-foot">
+      <p class="ask-note" data-i18n="ask.note">For guidance and reflection. Not medical, legal or financial advice.</p>
+      <p class="ask-count" id="askCount" aria-hidden="true">0/500</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var root = document.getElementById("askPanel");
+  if (!root) return;
+  var thread = document.getElementById("askThread");
+  var empty = document.getElementById("askEmpty");
+  var form = document.getElementById("askForm");
+  var input = document.getElementById("askInput");
+  var send = document.getElementById("askSend");
+  var count = document.getElementById("askCount");
+  var pillText = document.getElementById("askPillText");
+  var MAX = 500;
+  var history = [];          // [{role, text}] - this visit only
+  var busy = false;
+  var credits = null;        // set once the server says how many are left
+
+  function t(key, params) { return window.I18N ? I18N.t(key, params) : key; }
+  function lang() { return (window.I18N && I18N.lang) || document.documentElement.getAttribute("data-lang") || "en"; }
+  function birth() {
+    var el = document.getElementById("gocharBirthData");
+    try { return el ? JSON.parse(el.textContent) : {}; } catch (e) { return {}; }
+  }
+
+  // One message. A line the page writes itself (not an answer) keeps its
+  // i18n key, so a language switch can rewrite it.
+  function addMsg(role, text, opts) {
+    opts = opts || {};
+    if (empty) empty.hidden = true;
+    var wrap = document.createElement("div");
+    wrap.className = "ask-msg is-" + (role === "user" ? "user" : "reader") + (opts.kind ? " is-" + opts.kind : "");
+    var who = document.createElement("span");
+    who.className = "ask-who";
+    who.setAttribute("data-i18n", role === "user" ? "ask.you" : "ask.reader");
+    who.textContent = t(role === "user" ? "ask.you" : "ask.reader");
+    var bubble = document.createElement("div");
+    bubble.className = "ask-bubble";
+    if (opts.typing) {
+      bubble.innerHTML = '<span class="ask-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+      var sr = document.createElement("span");
+      sr.className = "ask-sr"; sr.setAttribute("data-i18n", "ask.thinking"); sr.textContent = t("ask.thinking");
+      bubble.appendChild(sr);
+    } else if (opts.key) {
+      bubble.setAttribute("data-i18n", opts.key);
+      bubble.textContent = t(opts.key);
+    } else {
+      bubble.textContent = text;
+    }
+    if (opts.basis) {
+      var b = document.createElement("p");
+      b.className = "ask-basis";
+      b.textContent = t("ask.basis") + ": " + opts.basis;
+      bubble.appendChild(b);
+    }
+    wrap.appendChild(who); wrap.appendChild(bubble);
+    thread.appendChild(wrap);
+    wrap.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return wrap;
+  }
+
+  function sync() {
+    var n = input.value.length;
+    count.textContent = n + "/" + MAX;
+    send.disabled = busy || !input.value.trim();
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 140) + "px";
+  }
+
+  function showCredits() {
+    if (credits === null) return;
+    pillText.removeAttribute("data-i18n");
+    pillText.textContent = t("ask.free_left", { n: credits });
+  }
+
+  async function ask(question) {
+    question = question.trim().slice(0, MAX);
+    if (!question || busy) return;
+    busy = true; sync();
+    addMsg("user", question);
+    history.push({ role: "user", text: question });
+    input.value = ""; sync();
+    var typing = addMsg("reader", "", { typing: true });
+    var reply;
+    try {
+      var r = await fetch("/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ birth: birth(), question: question, lang: lang(), history: history.slice(-10) })
+      });
+      var data = {};
+      try { data = await r.json(); } catch (e) {}
+      if (typeof data.credits_left === "number") { credits = data.credits_left; showCredits(); }
+      if (r.ok && data.answer) reply = { text: data.answer, basis: data.basis };
+      else if (data.reason === "not_configured") reply = { key: "ask.soon", kind: "note" };
+      else if (data.reason === "no_credits" || r.status === 402) reply = { key: "ask.no_credits", kind: "note" };
+      else if (data.reason === "signin" || r.status === 401) reply = { key: "ask.signin", kind: "note" };
+      else reply = { key: "ask.error", kind: "error" };
+    } catch (e) {
+      reply = { key: "ask.error", kind: "error" };
+    }
+    typing.remove();
+    addMsg("reader", reply.text || "", reply);
+    if (reply.text) history.push({ role: "reader", text: reply.text });
+    busy = false; sync();
+  }
+
+  form.addEventListener("submit", function (e) { e.preventDefault(); ask(input.value); });
+  input.addEventListener("input", sync);
+  input.addEventListener("keydown", function (e) {
+    // Enter sends on a keyboard; Shift+Enter is a new line. A phone's
+    // return key stays a new line, since there is a send button beside it.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(hover: hover)").matches) {
+      e.preventDefault(); ask(input.value);
+    }
+  });
+  root.querySelectorAll("[data-ask-q]").forEach(function (chip) {
+    chip.addEventListener("click", function () { ask(t(chip.getAttribute("data-ask-q"))); });
+  });
+
+  if (window.I18N && I18N.onChange) {
+    I18N.onChange(function () {
+      showCredits();
+      thread.querySelectorAll(".ask-basis").forEach(function (b) {
+        // the label only; the basis text came from the server in its language
+        var i = b.textContent.indexOf(": ");
+        if (i > -1) b.textContent = t("ask.basis") + b.textContent.slice(i);
+      });
+    });
+  }
+  sync();
+})();
+</script>

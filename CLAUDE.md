@@ -43,6 +43,7 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `strength_panel.html` | ~3.6k | The Strength (Balam) tab, injected into the results page |
 | `chart_playground.html` | ~2.8k | A standalone page; served verbatim by `/play-with-chart` |
 | `sky_simulation.html` | ~1.3k | The other standalone page: the geocentric sky simulation, served verbatim by `/sky` |
+| `ask_panel.html` | ~260 | The Ask tab (`{{ ask_panel \| safe }}`): a chat about the chart on screen. Posts `{birth, question, lang, history}` to `POST /ask`, which is a stub (503 `not_configured`) until the AI and payments are set up; the reply shapes it reads are at the top of the file |
 | `dasha_clock.html` | ~910 | The Dasha Clock overlay, injected into the results page |
 | `ui_theme.html` | ~880 | The design layer: tokens, graha colours, light theme, mobile shell, injected at the end of every `<head>` |
 | `ui_shell.html` | ~460 | The shell's chrome and behaviour: menu, bottom tabs, saved charts, city type-ahead, theme switch; injected at the end of every `<body>` |
@@ -744,8 +745,8 @@ to the Combined view, switch language, and drag a planet on a chart.
 - **Saved people belong to accounts.** `/save` needs a signed-in user and
   writes a `Profile` (`db.save_profile`); My account lists, opens and deletes
   them. The old `BirthRecord`s stay in the admin panel.
-- **The results page has six tabs** (`data-pane` chart · gochar · marriage ·
-  strength · life · dasa); on a phone they sit in two rows of three
+- **The results page has seven tabs** (`data-pane` chart · gochar · marriage ·
+  strength · life · dasa · ask); on a phone they sit in two rows of three, Ask a full row under them
   (`ui_system.html`). The dasha table and Houses Involved sit in the chart tab, right
   after the planet / star table. The tabs split one page, so the dasha row-tap
   still feeds boxes in other tabs; anything measured with JS must cope with a

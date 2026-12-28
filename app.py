@@ -276,6 +276,16 @@ def life_report_status():
                     "shipped_files": len(life_report._files())})
 
 
+@app.route("/ask", methods=["POST"])
+def ask_chart():
+    """The Ask tab's answers. Not switched on yet: the page shows a
+    "coming soon" line for this reply. When it is, this reads
+    {birth, question, lang, history}, checks the user's credits, sends the
+    chart's facts and the question to the model, and returns
+    {answer, basis, credits_left} (402 no_credits, 401 signin)."""
+    return jsonify({"reason": "not_configured"}), 503
+
+
 @app.route("/save", methods=["POST"])
 def save_details():
     """Explicit "Save details" button - stores the current form values in
@@ -912,6 +922,12 @@ with open(_PLAYGROUND_HTML_PATH, "r", encoding="utf-8") as _f:
 _STRENGTH_PANEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strength_panel.html")
 with open(_STRENGTH_PANEL_PATH, "r", encoding="utf-8") as _f:
     STRENGTH_PANEL_HTML = _f.read()
+
+# The Ask tab (ask_panel.html): a chat about the chart on screen, injected
+# with {{ ask_panel | safe }} for the same reason. Its answers come from
+# POST /ask, which is a stub until the AI and payments are set up.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ask_panel.html"), encoding="utf-8") as _f:
+    ASK_PANEL_HTML = _f.read()
 
 # The home page's parts (home.html): the welcome, then Today and the tiles -
 # both only while no chart is on screen - and the always-on script for the
@@ -3591,6 +3607,8 @@ PAGE_TEMPLATE = """
                 data-pane-tab="life" data-i18n="res.tab_life">Life</button>
         <button type="button" class="result-tab" role="tab" aria-selected="false"
                 data-pane-tab="dasa" data-i18n="res.tab_dasa">Dasa</button>
+        <button type="button" class="result-tab" role="tab" aria-selected="false"
+                data-pane-tab="ask" data-i18n="res.tab_ask">Ask</button>
       </div>
 
       <div class="tab-pane active-pane" data-pane="chart">
@@ -3945,6 +3963,10 @@ PAGE_TEMPLATE = """
             <p data-i18n="dasa.empty_body">This chart's dasa report is yet to be written.</p>
           </div>
         {% endif %}
+      </div>
+
+      <div class="tab-pane" data-pane="ask">
+        {{ ask_panel | safe }}
       </div>
 
       <script>
@@ -6538,7 +6560,7 @@ def generate():
             conjunctions=ctx["conjunctions"], sign_conjunctions=ctx["sign_conjunctions"],
             playground_url=ctx["playground_url"],
             natal_positions_json=ctx["natal_positions_json"],
-            strength_panel=STRENGTH_PANEL_HTML,
+            strength_panel=STRENGTH_PANEL_HTML, ask_panel=ASK_PANEL_HTML,
             dasha_clock_json=ctx["dasha_clock_json"], dasha_clock=DASHA_CLOCK_HTML,
             sade_sati=ctx["sade_sati"],
             life_report=life_report.find(form), life_sections=life_report.SECTIONS,
@@ -6551,7 +6573,7 @@ def generate():
             navamsa_ascendant=None, star_table=None, dasha_table=None, dasha_house_json="{}",
             marriage_json="{}",
             conjunctions=None, sign_conjunctions=None, playground_url=None,
-            natal_positions_json="{}", strength_panel="",
+            natal_positions_json="{}", strength_panel="", ask_panel="",
             dasha_clock_json="{}", dasha_clock="",
             life_report=None, life_sections=life_report.SECTIONS,
             dasha_report=None, today_iso="",

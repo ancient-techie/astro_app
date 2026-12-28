@@ -346,6 +346,8 @@
   @media (max-width: 520px) {
     .result-tabs { display: grid !important; grid-template-columns: repeat(3, 1fr); }
     .result-tab { font-size: var(--ds-fs-md) !important; padding: 0 6px !important; }
+    /* The seventh, Ask, takes the last row whole rather than sitting alone. */
+    .result-tab[data-pane-tab="ask"] { grid-column: 1 / -1; }
   }
 
   /* ── pills, chips, tags, badges ───────────────────────────────────── */
