@@ -9,11 +9,14 @@ planetary position, Lagna, ayanamsa, sunrise and moonrise now comes from
 v1.0.0 (JPL DE440 through Skyfield, Apache-2.0), reached only through
 `astro_engine.py`.
 
-**Verdict: feasible, and done for the ephemeris layer (phase 1).** On a
-40-chart corpus every discrete result the app shows is unchanged: all 80
-chart drawings are byte-identical, and so is every sign, nakshatra, pada,
-house, navamsa, dasha lord, Sade Sati date and transit sample. What moves is
-seconds of time and fractions of an arc-minute, measured below. The heavy
+**Verdict: feasible, and done for the ephemeris layer (phase 1).** With the
+node held as it was, on a 40-chart corpus every discrete result the app shows
+is unchanged: all 80 chart drawings are byte-identical, and so is every sign,
+nakshatra, pada, house, navamsa, dasha lord, Sade Sati date and transit
+sample. What moves is seconds of time and fractions of an arc-minute,
+measured below. One deliberate change was then made on top: Rahu/Ketu use the
+**mean** node, as the app's code always intended (§3) - that alone moves
+Rahu/Ketu by ~1° and is measured separately in §4. The heavy
 routes are faster than before. One finding carries a condition: the engine is
 ~6× slower than Kerykeion *per single chart*, so the app had to stop asking for
 charts one instant at a time in its loops. `astro_engine.py` does that
@@ -28,7 +31,7 @@ charts one instant at a time in its loops. `astro_engine.py` does that
 | `AstrologicalSubject(..., zodiac_type="Sidereal", sidereal_mode="LAHIRI")` | `app.build_vedic_subject`, 11 call sites in `app.py`, `rasi_palan.py`, `life_report.py` | Every chart: 7 grahas, node, Lagna | `astro_engine.build_subject` → engine `rasi_chart`, wrapped as a Kerykeion-shaped `VedicSubject` so the call sites read it unchanged |
 | Point dicts `["sign"]`, `["abs_pos"]`, `["position"]`, `["retrograde"]`, `["speed"]` | ~60 reads across `app.py`, `life_report.py`, `rasi_palan.py` | Tables, charts, dasha, conjunctions, combustion | Same keys, plain Python numbers |
 | `subject.first_house` | Lagna everywhere | Lagna sign and degree | Same attribute (engine `lagna`) |
-| `get_rahu_data` → `mean_north_lunar_node` / `true_north_lunar_node` | Rahu/Ketu everywhere | The node | `subject.rahu`, the **true** node (see §3) |
+| `get_rahu_data` → `mean_north_lunar_node` / `true_north_lunar_node` | Rahu/Ketu everywhere | The node | `subject.rahu`, the **mean** node (see §3) |
 | `subject.julian_day`, `iso_formatted_utc_datetime` | Sade Sati, Dasha Clock seed | The birth instant | Same attributes |
 | `swe.calc_ut(..., FLG_SIDEREAL|FLG_SPEED)` per frame | `_sky_frames`, `_helio_frame` (`/sky-positions`, `/sky-day.json`) | Sky simulation windows (up to 800 frames) | `astro_engine.sidereal` / `heliocentric`: one vectorised call per graha per window |
 | `swe.calc_ut(SATURN)` in a scan + Newton | `_saturn_crossings` (Sade Sati, every `/generate`) | Every rasi change of Saturn over 100 years | `astro_engine.sign_changes` (vectorised scan, station rescans, cached per 50 years) |
@@ -70,7 +73,7 @@ proposes a public batch API in the engine so this goes away.
 | Choice | Value | Note |
 |---|---|---|
 | Ayanamsa | Lahiri (IAE), true = mean + nutation | Engine reproduces Swiss Ephemeris' Lahiri to ≤0.002″ |
-| Node | **True** (osculating) | `get_rahu_data` asked for the *mean* node first, but Kerykeion 5 leaves `mean_north_lunar_node` as `None` unless asked, so every chart the app has ever shown used the true node. Kept, so nothing moves. If the mean node was the intent, it is one setting (`NodeType.MEAN`) - a product decision, not a migration one. |
+| Node | **Mean** (`astro_engine.NODE`) | **Changed, on purpose.** `get_rahu_data` asked for the *mean* node first, but Kerykeion 5 leaves `mean_north_lunar_node` as `None` unless asked, so every chart before this branch silently used the true node. The owner confirmed the mean node is intended (30 Dec 2026). Effect in §4. |
 | Houses | Whole sign from the Lagna | As before (the app computed houses from signs) |
 | Time zones | tzdata via `zoneinfo` | Kerykeion used `pytz`. DST-skipped or doubled clock times are still refused (both libraries raise). Two side effects, both corrections: pytz stops applying DST after 2037 (charts dated after 2037 in DST zones were an hour off), and it rounds historical local-mean-time offsets to the minute (seconds off for pre-1940 births in some zones). The panchang already used `zoneinfo`, so charts and panchang now agree. |
 | Before 1972 | Civil time read as UT1 | The engine's rule (GMT followed the Earth before UTC) |
@@ -81,7 +84,7 @@ proposes a public batch API in the engine so this goes away.
 
 ### Positions (1,500 random charts, 1900-2100, same UTC instant)
 
-| | Sun | Moon | Mars-Saturn | True node | Lagna |
+| | Sun | Moon | Mars-Saturn | Node (true vs true) | Lagna |
 |---|---|---|---|---|---|
 | max \|Δ\| | 1.0″ | 16″ (2.5″ within 1850-2026) | ≤2.1″ | 59″ | ≤10″ to 2040 |
 
@@ -108,6 +111,24 @@ Captured from `main` and from this branch with the same script and diffed.
 | Transit timeline, 2,190 samples | **identical** |
 | `/gochar` | only Rahu/Ketu's shown arc-minutes |
 | Porutham, Varga, Varga Chakra, Muhurtham, Glossary pages | byte-identical HTML |
+
+The table above is with the true node, to isolate the ephemeris change.
+Switching Rahu/Ketu to the **mean** node then moves them by 1.0° on average
+(1.9° at most) against what `main` shows:
+
+| Output (same 40 charts) | Mean node vs `main` |
+|---|---|
+| Rahu/Ketu sign | 1 of 40 charts |
+| Rahu/Ketu nakshatra | 4 of 40 |
+| Rahu/Ketu pada | 13 of 40 |
+| Chart drawings | 13 of 40 chart sets redraw (mostly D9, from the pada) |
+| Houses involved, 3-7-11 links, playground URL | 1 chart (the one whose Rahu changed sign) |
+| Life-report facts | Rahu/Ketu fields in the charts above |
+| Transit timeline | 60 of 2,190 samples show a different Rahu sign (near its ingresses) |
+| Everything not about Rahu/Ketu | unchanged from the first table |
+
+The mean node never turns direct, so Rahu and Ketu are always vakri on the
+sky page too.
 
 ### Panchang (10 cities × 4 dates × both sunrise modes = 80 days)
 

@@ -27,12 +27,15 @@ Three ways in, by how many instants a caller needs:
                           dozen samples. Checked against `sidereal` to well
                           under an arcsecond (tools/engine_parity.py).
 
-The conventions, each matching what the app showed under Kerykeion 5.12:
+The conventions (all but the node matching what the app showed under
+Kerykeion 5.12):
 
   - Lahiri ayanamsa (the engine's IAE value, true = mean + nutation).
-  - The TRUE (osculating) node. app.py asked Kerykeion for the mean node
-    first, but Kerykeion 5 leaves that attribute None unless asked for, so
-    every chart the app ever drew used the true node. Kept, deliberately.
+  - The MEAN node (NODE below). app.py always asked Kerykeion for the mean
+    node first, but Kerykeion 5 left that attribute None unless asked for,
+    so until December 2026 every chart silently showed the true node. The
+    mean node is the intended one; it moves Rahu/Ketu by up to ~1.7 deg
+    against the old charts (docs/ENGINE_MIGRATION.md has the count).
   - Geocentric, apparent positions; speeds in degrees a day.
   - Civil time through tzdata (zoneinfo). A clock time skipped or repeated
     by a DST change is refused with ValueError, as Kerykeion refused it.
@@ -58,6 +61,7 @@ from skyfield.api import wgs84
 from skyfield.framelib import ecliptic_frame
 from skyfield.nutationlib import iau2000a_radians, iau2000b_radians
 
+from quick_astro_engine.astronomy.lunar_nodes import mean_node_longitude
 from quick_astro_engine.astronomy.skyfield_backend import get_backend
 from quick_astro_engine.chart.birth import BirthData
 from quick_astro_engine.chart.rasi import rasi_chart
@@ -66,9 +70,12 @@ from quick_astro_engine.settings import HouseSystem, NodeType, Settings
 from quick_astro_engine.sidereal.nakshatra import placement
 from quick_astro_engine.sidereal.ayanamsa import MODELS, Ayanamsa
 
+# Rahu/Ketu. One setting for the charts and the vectorised path alike.
+NODE = NodeType.MEAN
+
 SETTINGS = Settings(
     ayanamsa=Ayanamsa.LAHIRI,
-    node_type=NodeType.TRUE,
+    node_type=NODE,
     house_system=HouseSystem.WHOLE_SIGN,
 )
 _AYANAMSA = MODELS[Ayanamsa.LAHIRI]
@@ -136,7 +143,7 @@ def _point(name, placement, speed=None, retrograde=None):
 class VedicSubject:
     """One sidereal chart, read the way app.py read a Kerykeion subject.
 
-    `sun` .. `saturn`, `rahu` (also `true_north_lunar_node`) and
+    `sun` .. `saturn`, `rahu` and
     `first_house` (the Lagna) are point dicts; `julian_day` is the civil JD
     of the birth instant and `iso_formatted_utc_datetime` that instant as
     ISO 8601. `chart` is the engine's RasiChart, for anything new.
@@ -154,12 +161,11 @@ class VedicSubject:
             setattr(self, attr, _point(label, g.sidereal, g.speed, g.retrograde))
         r = chart.grahas[Body.RAHU]
         self.rahu = _point("Rahu", r.sidereal, r.speed, r.retrograde)
-        self.true_north_lunar_node = self.true_node = self.rahu
         self.first_house = _point("Ascendant", chart.lagna)
 
 
 def build_subject(name, year, month, day, hour, minute, lat, lng, tz_str, city="Unknown"):
-    """A sidereal (Lahiri, true node) chart for a local clock time."""
+    """A sidereal (Lahiri, mean node) chart for a local clock time."""
     birth = BirthData(datetime(year, month, day, hour, minute), float(lat), float(lng),
                       timezone=tz_str, name=name or "")
     return VedicSubject(name, city, float(lat), float(lng), tz_str, rasi_chart(birth, SETTINGS))
@@ -235,18 +241,29 @@ class _Ephemeris:
         _, lon, _, _, lon_rate, _ = apparent.frame_latlon_and_rates(ecliptic_frame)
         return lon.degrees % 360.0, lon_rate.degrees.per_day
 
-    def true_node(self, t):
-        """Osculating ascending node and its rate (a central difference over
-        +/- 1 hour), exactly as the engine's backend computes it."""
+    def node(self, t):
+        """Rahu (the ascending node, mean or true as NODE says) and its rate
+        (a central difference over +/- 1 hour), exactly as the engine's
+        backend computes it."""
         step = 1.0 / 24.0
         tt = t.tt
-        lons = self._node_lon(self.ts.tt_jd(np.concatenate([tt, tt - step, tt + step])))
+        both = self.ts.tt_jd(np.concatenate([tt, tt - step, tt + step]))
+        if len(tt) * 3 >= 16:
+            self._fast_nutation(both, both.tt)
+        node_lon = self._true_node_lon if NODE is NodeType.TRUE else self._mean_node_lon
+        lons = node_lon(both)
         n = len(tt)
         lon, before, after = lons[:n], lons[n:2 * n], lons[2 * n:]
         rate = ((after - before + 540.0) % 360.0 - 180.0) / (2 * step)
         return lon, rate
 
-    def _node_lon(self, t):
+    def _mean_node_lon(self, t):
+        """Chapront's mean node, plus nutation in longitude: the true equinox
+        of date, like every other longitude here."""
+        d_psi = t._nutation_angles_radians[0] * _DEG
+        return (mean_node_longitude(t.tt) + d_psi) % 360.0
+
+    def _true_node_lon(self, t):
         pos, vel = (self.moon - self.earth).at(t).frame_xyz_and_velocity(ecliptic_frame)
         x, y, z = pos.au
         vx, vy, vz = vel.au_per_d
@@ -270,7 +287,7 @@ def sidereal(jds, bodies=GRAHAS):
     for name in bodies:
         if name in ("Rahu", "Ketu"):
             if "Rahu" not in out:
-                lon, rate = e.true_node(t)
+                lon, rate = e.node(t)
                 out["Rahu"] = ((lon - ayan) % 360.0, rate)
             if name == "Ketu":
                 lon, rate = out["Rahu"]

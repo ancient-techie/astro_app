@@ -18,6 +18,8 @@ Dasha, Navamsa and the vargas are still written by hand in `app.py` /
 `vargas.py`; the engine computes them too, and moving to its versions is
 phase 3 of `docs/ENGINE_MIGRATION.md`. Kerykeion and `swisseph` are gone
 (December 2026) - that document records what changed and by how much.
+Rahu/Ketu are the **mean** node (`astro_engine.NODE`); charts before the
+migration silently showed the true node, so they read about 1° differently.
 
 ---
 
@@ -313,7 +315,7 @@ vakri loops, asta and Chandra's paksha visible as they happen.
 `# Sky simulation ephemeris`) returns evenly spaced frames of
 `{graha: [longitude, degrees-a-day]}` from `astro_engine.sidereal` - one
 vectorised call per graha for the whole window (`_sky_frames`), with the same
-kernel, Lahiri and true node as a chart. A full chart per frame would take
+kernel, Lahiri and mean node as a chart. A full chart per frame would take
 seconds a window and freeze the wheel (it did, under Kerykeion, on Render);
 `_sky_frame_reference` is kept as the reference to compare against
 (`tools/engine_parity.py` does). The engine gives both the position **and** the speed, which is the

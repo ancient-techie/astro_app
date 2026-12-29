@@ -73,7 +73,7 @@ def facts(form):
     for g in jathagam.GRAHAS:
         row = star.get(g, {})
         h = houses.get(g, {})
-        attr = {"Rahu": "true_node"}.get(g, g.lower())
+        attr = g.lower()
         body = getattr(subject, attr, None) if g != "Ketu" else None
         entry = {
             "sign": row.get("sign"), "degree": row.get("degree"),

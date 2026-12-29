@@ -1083,14 +1083,14 @@ PLANETS = {
 }
 
 def get_rahu_data(subject):
-    """Rahu's point - the TRUE node. Under Kerykeion this function asked for
-    the mean node first, but Kerykeion 5 left that None, so the true node is
-    what every chart has always shown; astro_engine keeps it."""
+    """Rahu's point - the MEAN node (astro_engine.NODE). Under Kerykeion this
+    function asked for the mean node first, but Kerykeion 5 left it None, so
+    charts before December 2026 showed the true node instead."""
     return subject.rahu
 
 
 def build_vedic_subject(name, year, month, day, hour, minute, lat, lng, tz_str, city="Unknown"):
-    """A sidereal (Lahiri, true node) chart from quick_astro_engine, shaped the
+    """A sidereal (Lahiri, mean node) chart from quick_astro_engine, shaped the
     way the rest of this file reads it (astro_engine.VedicSubject). Raises
     ValueError for a clock time a DST change skipped or repeated."""
     return astro_engine.build_subject(name, year, month, day, hour, minute,
@@ -6826,7 +6826,7 @@ def _sky_frame_reference(when):
 # A full chart per frame also casts the Lagna and houses - ~15 ms each, and a
 # 720-frame window would take ten seconds. astro_engine.sidereal asks the
 # ephemeris for a whole window in one vectorised call per graha instead, with
-# the same kernel, ayanamsa and true node as a chart (they agree to 0.0001";
+# the same kernel, ayanamsa and node as a chart (they agree to 0.0001";
 # _sky_frame_reference is kept so the two can be compared).
 _SKY_BODIES = ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu")
 
