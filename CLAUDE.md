@@ -13,11 +13,16 @@ Two libraries do the heavy lifting: **quick_astro_engine** (our own engine:
 planetary positions, Lagna, ayanamsa, sunrise and moonrise from NASA JPL's
 DE440 via Skyfield) and **jyotichart** (pure-Python SVG chart renderer).
 **`astro_engine.py` is the only module that touches the engine** - nothing
-else imports it, Skyfield or numpy for astronomy. Nakshatra, Vimshottari
-Dasha, Navamsa and the vargas are still written by hand in `app.py` /
-`vargas.py`; the engine computes them too, and moving to its versions is
-phase 3 of `docs/ENGINE_MIGRATION.md`. Kerykeion and `swisseph` are gone
-(December 2026) - that document records what changed and by how much.
+else imports it or numpy for astronomy, and nothing in the app imports
+Skyfield. The nakshatra, varga, Vimshottari, dignity and panchang-name
+tables and rules are the engine's too, handed over by `astro_engine.py` in
+the shapes `app.py`, `vargas.py`, `jathagam.py` and `panchang.py` read; the
+JavaScript copies that the pages keep are checked against the engine by
+`tools/engine_parity.py`. **Porutham is the exception**: `porutham.py` keeps
+its own rules, which differ from the engine's in Rasi, Vasya, Mahendra and
+Vedha (`docs/ENGINE_MIGRATION.md`, phase 3) - an open decision. Kerykeion
+and `swisseph` are gone (December 2026) - that document records what changed
+and by how much.
 Rahu/Ketu are the **mean** node (`astro_engine.NODE`); charts before the
 migration silently showed the true node, so they read about 1° differently.
 
@@ -36,9 +41,10 @@ migration silently showed the true node, so they read about 1° differently.
 `playwright` is installed in that same interpreter, with Chromium already
 downloaded — it is the only way to exercise the page's JavaScript.
 
-The engine needs **Python 3.11+** and installs from its git tag
-(`pip install -r requirements.txt`); the `[ephemeris]` extra brings JPL DE440
-(~115 MB, 1550-2650). Nothing is downloaded at run time.
+The engine needs **Python 3.11+** and installs from git
+(`pip install -r requirements.txt`), pinned to an exact commit of its
+`batch-api` branch until that is tagged `v1.1.0`; the `[ephemeris]` extra
+brings JPL DE440 (~115 MB, 1550-2650). Nothing is downloaded at run time.
 
 `ADMIN_PASSWORD` and `SECRET_KEY` are read from the environment; unset means an
 insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
@@ -77,8 +83,8 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `rasi_palan.py` | ~260 | Daily rasi palan: `facts(day)` (the gochar from all twelve rasis, chandrashtamam windows, peyarchis; live from the ephemeris), `check()` (the gate a written day must pass), `feed()`; CLI `facts` / `check` |
 | `rasi_palan.html` | ~330 | The Rasi Palan page (`/rasi-palan`, feed at `/rasi-palan.json`): day arrows, your-rasi pin, a card per rasi |
 | `palan/YYYY-MM-DD.json` | — | One day's written palan, en + ta, committed each morning by a scheduled task; how to write one is in `PALAN.md` |
-| `astro_engine.py` | ~610 | The one door to quick_astro_engine: `build_subject` (a full chart, read like the old Kerykeion subject: `subject.moon["abs_pos"]`, `subject.first_house["sign"]`, `subject.rahu`; the engine's `RasiChart` as `.chart`), `sidereal` / `ascendants` / `signs_many` / `heliocentric` (many instants in one vectorised call), `lon_speed` (cached Hermite tracks for searches), `sign_changes` (every rasi change, cached), `next_event` (sunrise, moonrise ...). Conventions at the top |
-| `tools/engine_parity.py` | ~190 | Checks `astro_engine.py` against the engine itself and that every ephemeris route answers; run it after touching either |
+| `astro_engine.py` | ~500 | The one door to quick_astro_engine: `build_subject` (a full chart, read like the old Kerykeion subject: `subject.moon["abs_pos"]`, `subject.first_house["sign"]`, `subject.rahu`; the engine's `RasiChart` as `.chart`), `sidereal` / `ascendants` / `signs_many` / `heliocentric` (the engine's batch API: many instants in one vectorised call), `lon_speed` (cached Hermite tracks for searches), `sign_changes` (the engine's ingress search, cached), `next_event` (the engine's sunrise / moonrise, cached), and the engine's tables (`NAKSHATRA_NAMES`, `DASHA_*`, `vimshottari`, `sub_lords`, `varga_sign_index`, `dignity_tables`, panchang names). Conventions at the top |
+| `tools/engine_parity.py` | ~250 | Checks `astro_engine.py` against the engine itself, the pages' JS dignity tables and Dasha Clock constants against the engine, and that every ephemeris route answers; run it after touching any of them |
 | `docs/ENGINE_MIGRATION.md` | — | The Kerykeion → quick_astro_engine migration: what went in and out, measured differences, the phases still to do |
 | `life_report.py` | ~250 | The results page's Life tab: `facts(form)` (the chart as the app computes it), `check()` (the gate a report must pass), `find()` / `seed()`; CLI `facts` / `check` |
 | `life_reports/*.json` | — | Git-ignored: a report is a reading of a real person's birth, so it reaches the database through the `LIFE_REPORT_IMPORT` setting, never the repo. A local file still seeds a local database. How to write one: `LIFE_REPORT.md` |
@@ -163,6 +169,9 @@ order. Grep these banners:
 
 Shared helpers near the top: `planet()`, `sign()`, `ordinal()`, `isoDate()`,
 `addDays()`, `computeSubPeriods()` (the JS twin of `build_sub_periods`).
+`DASHA_ORDER`, `DASHA_YEARS` and `DAYS_PER_YEAR` at the top of the IIFE come
+from the server (Jinja globals `dasha_*_js`, from `astro_engine`), so the
+page and the server cannot use different lords, years or year lengths.
 
 ### Routes (all near the end)
 
@@ -191,12 +200,14 @@ field, never the payload's `time` — that one is the *birth* time.
 
 ## Divisional charts (vargas)
 
-`vargas.py` holds every division rule, each written the way BPHS states it
-(start sign by odd/even, movable/fixed/dual or element), with Hora and
-Trimsamsa as their own tables. All sixteen match PyJHora's *Parashara*
-methods, which are JHora's defaults **except D2**: JHora defaults to PVR's
-parivritti Hora, this app uses the classical Simha/Kataka one. D60 counts from
-the sign itself.
+`vargas.py` names the sixteen vargas; every division rule is the engine's
+(`astro_engine.varga_sign_index` → `vargas.rules.varga_sign`, its BPHS
+default for each). The app's own hand-written rules were compared with it on
+48,000 longitudes and agreed everywhere before they were removed. All sixteen
+match PyJHora's *Parashara* methods, which are JHora's defaults **except
+D2**: JHora defaults to PVR's parivritti Hora, the engine's default (and this
+app's) is the classical Simha/Kataka one. D60 counts from the sign itself.
+The engine offers the other conventions (`vargas.rules.conventions_for`).
 
 The results page shows D1 and D9 only. Its "Varga Chakra" button re-posts
 the birth details (like the PDF button) to `POST /varga-chakra`, a page of its
@@ -208,9 +219,9 @@ all sixteen vargas - and the page draws charts one varga at a time from
 A GET has no birth details and shows the page's own empty state.
 
 `navamsa_sign` used to floor `deg // (30/9)`, which put exact part boundaries
-(10.000°, 20.000°…) one part early; `varga_index` computes `deg * n / 30`.
-Real longitudes never land on a boundary, and the D1/D9 SVGs were verified
-byte-identical across the change.
+(10.000°, 20.000°…) one part early; the engine multiplies first, as
+`nakshatra_details` now does too. Real longitudes never land on a boundary,
+and the D1/D9 SVGs were verified byte-identical across both changes.
 
 ## Muhurtham finder
 
@@ -287,9 +298,11 @@ close to the original is deliberate so the two still diff cleanly.
 
 Consequences worth knowing:
 
-- **The dignity tables now live in four places**: `chart_playground.html`
-  (~645), `strength_panel.html` (~773), `sky_simulation.html` (grep `graha bala`)
-  and `jathagam.py:54-61`. A fix to one needs the other three.
+- **The dignity tables live in the engine and in three JS copies**:
+  `chart_playground.html` (~645), `strength_panel.html` (~959) and
+  `sky_simulation.html` (grep `graha bala`); `jathagam.py` reads the
+  engine's. `tools/engine_parity.py` fails if a JS copy drifts from the
+  engine (Rahu/Ketu as Gemini/Sagittarius, the engine's option for nodes).
 - `build_rashi_positions(subject)` is the bridge — it already returns exactly
   the `{code: sign}` map the engine consumes, for a transit subject as much as a
   natal one. **No new position code was needed, and none should be added.**

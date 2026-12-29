@@ -6,8 +6,19 @@ Branch `quick-astro-engine-migration`, cut from `main` (the repository has no
 The app no longer uses Kerykeion or Swiss Ephemeris (`pyswisseph`). Every
 planetary position, Lagna, ayanamsa, sunrise and moonrise now comes from
 [quick_astro_engine](https://github.com/ancient-techie/quick_astro_engine)
-v1.0.0 (JPL DE440 through Skyfield, Apache-2.0), reached only through
-`astro_engine.py`.
+(JPL DE440 through Skyfield, Apache-2.0), reached only through
+`astro_engine.py` - and so do the nakshatra, varga, Vimshottari, dignity and
+panchang tables the app used to keep its own copies of (phase 3). The speed-
+ups the app first built for itself now live in the engine (phase 4, engine
+branch `batch-api`), and the app is pinned to that branch's commit until it
+is tagged.
+
+| Phase | Status |
+|---|---|
+| 1. Swap the ephemeris | Done (app branch `quick-astro-engine-migration`) |
+| 2. Prove it in production | **To do**: Vercel preview, browser checks, merge |
+| 3. Engine tables and rules replace the app's copies | Done, except porutham (rules differ; owner decision, §6) |
+| 4. Speed-ups moved into the engine | Done (engine branch `batch-api`, 1,389 tests); needs merge + tag `v1.1.0`, then repin |
 
 **Verdict: feasible, and done for the ephemeris layer (phase 1).** With the
 node held as it was, on a 40-chart corpus every discrete result the app shows
@@ -48,25 +59,17 @@ and page script. Response shapes of every route are unchanged.
 
 ## 2. In: `astro_engine.py`
 
-| Function | For | Cost |
-|---|---|---|
-| `build_subject(...)` | One full chart | ~15 ms (Kerykeion: ~2.5 ms) |
-| `sidereal(jds, bodies)` | Many instants, exact | ~30 µs per instant per graha |
-| `ascendants(jds, lat, lng)`, `signs_many(times, ...)` | Lagna / all signs at many instants | same |
-| `heliocentric(jds)` | The sky page's Surya view | same |
-| `lon_speed(body, jd)`, `lon(...)` | Searches that bisect | ~15 µs warm; blocks built on demand and cached |
-| `sign_changes(body, jd0, jd1)` | Every rasi change incl. vakri | Saturn: ~0.14 s per 100 years the first time, then free |
-| `next_event(body, kind, jd, lat, lng, rising)` | Rise/set | A month per place per search, cached |
-| `ayanamsa(jd)`, `julday`, `jd_from_utc`, `utc_from_jd` | Time and ayanamsa | — |
+| Function | For | From the engine | Cost |
+|---|---|---|---|
+| `build_subject(...)` | One full chart | `chart.rasi.rasi_chart` | ~15 ms (Kerykeion: ~2.5 ms) |
+| `sidereal(jds, bodies)` | Many instants | `chart.batch.sidereal_positions` | one call per graha; a 720-frame window ~70 ms |
+| `ascendants`, `signs_many`, `heliocentric` | Lagna / signs / Surya view at many instants | `chart.batch` | same |
+| `lon_speed(body, jd)`, `lon(...)` | Searches that bisect (panchang limbs, palan) | Hermite tracks over `sidereal` (app-level cache) | ~15 µs warm |
+| `sign_changes(body, jd0, jd1)` | Every rasi change incl. vakri | `transit.search.find_ingresses`, cached by 50 years | Saturn's 100 years ~0.7 s the first time, then free |
+| `next_event(...)` | Sun/Moon rise and set | backend `sun_events` / `moon_events`, cached by month and place | a month per search |
+| `nakshatra`, `varga_sign_index`, `vimshottari`, `sub_lords`, `dignity_tables`, the name tables | Phase 3 | `sidereal.nakshatra`, `vargas.rules`, `dasha`, `chart.dignity_tables`, `panchang.names` | — |
 
-Two speed measures inside it, both checked to cost nothing visible:
-interpolated IAU 2000A nutation for dense arrays (≤0.002″), IAU 2000B for
-sparse ones (≤0.02″ on the node, 0 on the grahas - nutation cancels between
-the ecliptic of date and the true ayanamsa).
-
-It reads three attributes the engine's `SkyfieldBackend` keeps private
-(`_ts`, `_earth`, `_targets`) to avoid loading the kernel twice. Phase 4
-proposes a public batch API in the engine so this goes away.
+The app no longer imports Skyfield or reads any private engine field.
 
 ## 3. Conventions kept, and one finding
 
@@ -144,19 +147,21 @@ sky page too.
 Sunrise shown as HH:MM differs on 9 of 80 days. Muhurtham's recommended
 dates are identical for both events tested.
 
-### Speed (median ms, same machine; branch timings warm except where noted)
+### Speed (median ms, same machine, after phase 4)
 
 | Route | main (Kerykeion) | branch |
 |---|---|---|
-| `build_chart_context` (all of `/generate`'s maths) | 92 | 35 |
-| `/generate` | 150 | 83-117 |
-| `/transit-positions` (366-day timeline) | 795 | 99 |
-| `/sky-positions` (720 frames + helio) | 244 | 168 |
-| `/muhurtham-data` (92 days) | 1,071 | 478 |
-| `/panchang-data`, first time for a place and month | 12 | 55-90 |
+| `build_chart_context` (all of `/generate`'s maths) | 92 | 20 |
+| `/generate` | 150 | 80 |
+| `/transit-positions` (366-day timeline) | 795 | 57 |
+| `/sky-positions` (720 frames + helio) | 244 | 100 |
+| `/muhurtham-data` (92 days) | 1,071 | 495 |
+| `/download-pdf` | 286 | 208 |
+| `/panchang-data`, first time for a place and month | 12 | ~70 |
 | `/panchang-data`, warm | 12 | ~2 |
-| single-chart routes (`/varga`, `/dasha-seed.json`, …) | 2-4 | 15-18 |
-| Cold process: import + first `/generate` | 1,170 + 163 | 580 + 230 |
+| single-chart routes (`/varga`, `/dasha-seed.json`, `/muhurtham` …) | 2-4 | 13-16 |
+| `rasi_palan.facts` (warm) | 28 | 13 |
+| Cold process: import + first `/generate` | 1,170 + 163 | 630 + 720 |
 
 ### Deployment
 
@@ -174,8 +179,9 @@ dates are identical for both events tested.
 | Risk | Status |
 |---|---|
 | Per-chart speed (6× slower) in loops | Handled: every loop moved to vectorised or cached paths. A new loop over `build_vedic_subject` would reintroduce it - CLAUDE.md now says so. |
-| First request on a cold instance pays for caches | ~0.1-0.3 s (ephemeris mmap, Saturn's 100 years, a month of rises). Import itself is twice as fast as before. |
-| Reading engine internals (`_ts`, `_earth`, `_targets`) | Pinned engine version; phase 4 replaces with a public API. |
+| First request on a cold instance pays for caches | First `/generate` ~0.7 s (Saturn's century from the engine's exact search, then cached), import 0.6 s: 1.35 s in all, the same as `main` (1.33 s). |
+| Reading engine internals | Gone: phase 4 gave the engine a public batch API. |
+| Pinned to an unmerged engine branch | The app pins `batch-api`'s exact commit; merge it, tag `v1.1.0`, repin the tag (and re-run `tools/engine_parity.py`). |
 | NumPy scalars leaking into app data | Found during the migration (`np.True_` combust flags would break `jsonify`); `_point` now casts. The capture checks for any leak. |
 | Users noticing seconds in sunrise or a dasha date a day off | Expected and listed above; inherent to changing ephemeris. |
 | Far-future charts (after ~2040) | Lagna differs by arc-minutes from what Kerykeion gave; the engine's is the better-founded forecast. |
@@ -194,24 +200,62 @@ pyswisseph removed; `tools/engine_parity.py`; CLAUDE.md updated.
 3. Run `rasi_palan.py check` for the next scheduled palan.
 4. Merge to `main`.
 
-**Phase 3 - let the engine replace hand-written astrology** (each one a
-separate change, compared like phase 1):
+**Phase 3 - the engine's tables and rules replace the app's copies (done).**
+Each was compared exhaustively first, switched only where the engine gave
+the same answers, and a full capture of every route afterwards was
+unchanged (float last digits aside - the engine's dasha arithmetic is exact):
 
-| App code today | Engine module | Known difference to settle first |
+| App code (before) | Now from the engine | Comparison |
 |---|---|---|
-| `vargas.py` (16 vargas) | `vargas.rules.varga_sign` | None: all 16 agree on 48,000 random longitudes (engine default BPHS = app's classical, D2 included) |
-| Nakshatra/pada (`nakshatra_details`) | `sidereal.nakshatra.placement` | None expected; already used inside `VedicSubject` |
-| Vimshottari (`build_dasha_table`, `build_sub_periods`, the JS twin) | `dasha.vimshottari` | Year length: app uses 365.2425 d, engine defaults to 365.25 - pass `YearLength.GREGORIAN_365_2425` |
-| Dignity tables (4 copies: playground, strength panel, sky page, `jathagam.py`) | `chart.dignity` | Compare tables; the JS copies stay JS, but can be generated from one source |
-| `porutham.py` (10 Tamil poruthams) | `transit.matching` | Compare all 27×27 star pairs |
-| Panchang names, Tamil month/year, kalams | `panchang` | Its `panchangam()` is ~0.5 s a day; adopt names/tables, keep the app's fast search, or speed the engine up (phase 4) |
-| — | `strength` (Shadbala, Ashtakavarga), `rules` (75 yogas/doshas) | New features rather than replacements |
+| `nakshatra_details` (name, pada, lord) | `sidereal.nakshatra.placement` | 200,000 random longitudes: 0 differ. On exact boundaries (never hit by real positions) the engine is right and the old `floor(lon / span)` was not |
+| `vargas.py`, 16 hand-written rules | `vargas.rules.varga_sign` (BPHS default) | 48,000 longitudes × 16 vargas: 0 differ (D2 classical Hora in both) |
+| `build_dasha_table`, `dasha_clock_seed` | `dasha.vimshottari`, Gregorian 365.2425-day year | 27,000 mahadasha rows: dates identical, balances to 1e-14 |
+| `build_sub_periods` (all levels) | `VIMSHOTTARI.sub_sequence` / `sub_fraction` | 324,000 sub-periods: 0 differ beyond 1 s |
+| `DASHA_ORDER`, `DASHA_YEARS`, `NAKSHATRA_NAMES/LORDS`, the page JS constants | `constants`, `dasha.parameters` (the results page's JS now gets them from the server) | identical |
+| `jathagam.py` own / exaltation / debilitation | `chart.dignity_tables` | 7 × 12 cells identical |
+| `panchang.py` tithi / yoga / karana / Tamil month / vara names | `panchang.names` | identical but two tithi spellings, kept as the app's i18n keys (`Dvitiya`, `Dvadashi`) |
+| Dignity tables and Dasha Clock constants in the JS pages | stay JS (served verbatim) | `tools/engine_parity.py` now checks them against the engine |
 
-**Phase 4 - upstream to the engine.** What `astro_engine.py` had to build
-belongs in the engine: a public vectorised positions API (no private
-attributes), the fast-nutation option, `sign_changes`, cached rise/set over a
-range, the Hindu (ecliptic-point) moonrise, and a faster `panchangam()` built
-on them.
+**Not switched: porutham.** The engine's `transit.matching.porutham` is
+pass/fail per check (no "medium"), and four rules differ from `porutham.py`.
+Over all 108 × 108 nakshatra-pada couples:
+
+| Check | App vs engine | Couples that differ |
+|---|---|---|
+| Rasi | App passes the 8th and 12th sign from the bride's; engine fails them (6/8, 2/12) and passes 1, 7, 9, 10, 11 only | 2,316 (incl. 264 app "medium") |
+| Vasya | Engine adds Virgo as vashya to Scorpio | 1,134 |
+| Mahendra | App passes count 19; engine's default does not (19 is an option) | 432 |
+| Vedha | Engine also counts Chitra-Mrigashira and Chitra-Dhanishta (the three as one group); app only Mrigashira-Dhanishta | 64 - and Vedha blocks a match on its own |
+| Gana, Yoni, Stree Deergha, Rasi Athipathi | Same pass/fail where the app is definite; the app's "medium" has no engine equivalent | 3,888 / 9,984 / 3,024 / 1,296 "medium" |
+| Dina, Rajju | identical | 0 |
+
+The engine's v1.0.0 changelog says its Mahendra list and Scorpio's Vasya were
+checked against published tables. Which tradition the app should follow is
+the owner's call; switching changes match verdicts users see.
+
+Also not done, by design: Shadbala/Ashtakavarga and the 75 yoga/dosha rules
+are new features (UI, i18n), not replacements.
+
+**Phase 4 - the speed-ups moved into the engine (done, engine branch
+`batch-api`).**
+
+| Engine change | Effect |
+|---|---|
+| Public batch API: `SkyfieldBackend.bodies_at`, `lunar_nodes_at`, `heliocentric_at`, `earth_orientation_at`, `jd_tt_from_utc_jd`; `chart.batch.sidereal_positions`, `ascendants`, `heliocentric_positions` | One vectorised call per body; equals the scalar API to a few mas |
+| Fast nutation for arrays (interpolated IAU 2000A / IAU 2000B) | < 0.001″ on dense arrays |
+| `moon_events` (apparent, or ecliptic-point "Hindu") | The engine had no moonrise |
+| Transit search narrows brackets in vectorised passes | Saturn's century of ingresses 10.7 s → 0.4 s; true-node decade 32 s → 1.5 s |
+| `panchang.sky.InterpolatedSky` | `panchangam()` ~500 → ~110 ms a day; every field identical, instants within 0.03 s |
+| 19 new tests (`tests/test_batch.py`) | 1,389 pass; the suite runs in 45 s instead of 88 s |
+
+The app then dropped its own copies of all of it (`astro_engine.py` no
+longer imports Skyfield), and a full capture of every route was
+byte-identical - apart from two palan peyarchi minutes that are now right
+(the old bisection worked in whole minutes; the exact Saturn and Sun
+ingresses fall at 21:45:08 and 15:28:22, not a minute later).
+
+To release: review and merge `batch-api` in the engine, tag `v1.1.0`, point
+`requirements.txt` at the tag, run `tools/engine_parity.py`.
 
 ## 7. Re-running the checks
 
