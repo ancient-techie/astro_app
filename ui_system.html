@@ -387,6 +387,12 @@
   .table-wrap tr:last-child td { border-bottom: 0 !important; }
   .layout tbody tr:hover td { background: var(--ds-gold-softer) !important; }
   .dasha-current td, .dasha-row.dasha-selected > td { background: var(--ds-gold-soft) !important; }
+  /* Each level steps in by one arrow's width, so a bhukti's arrow sits under
+     its dasa's name and the tree reads as opening inside the row it came
+     from. The cell padding above would otherwise put every level on one edge. */
+  .layout .dasha-row.level-1 > td:first-child { padding-left: 28px !important; }
+  .layout .dasha-row.level-2 > td:first-child { padding-left: 42px !important; }
+  .layout .dasha-row.level-3 > td:first-child { padding-left: 56px !important; }
 
   /* ══ 6. Layout ═══════════════════════════════════════════════════════ */
   .layout { gap: var(--ds-6) !important; }
