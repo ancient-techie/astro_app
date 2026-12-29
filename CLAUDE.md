@@ -73,7 +73,7 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `chart_pdf.py` | ~750 | ReportLab A4 export of the results page |
 | `porutham.py` | ~620 | The ten Tamil marriage-compatibility checks (pure lookups, no ephemeris) |
 | `jathagam.py` | ~344 | Chart-level marriage checks that need a full horoscope |
-| `vargas.py` | ~180 | The sixteen divisional charts' rules (D1–D60), Parashara; pure, no ephemeris |
+| `vargas.py` | ~70 | The sixteen divisional charts (D1–D60): names, and each sign from the engine's BPHS rules via `astro_engine`; no ephemeris |
 | `varga_chakra.html` | ~420 | The Varga Chakra page (`/varga-chakra`): all sixteen vargas, picker + table |
 | `db.py` | ~137 | SQLAlchemy storage for saved birth details |
 | `muhurtham.py` | ~310 | Muhurtham rules (vivaham / griha pravesham / vahana): tables + window judging; pure, no ephemeris |

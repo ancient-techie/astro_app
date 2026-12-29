@@ -45,17 +45,19 @@ charts one instant at a time in its loops. `astro_engine.py` does that
 | `get_rahu_data` → `mean_north_lunar_node` / `true_north_lunar_node` | Rahu/Ketu everywhere | The node | `subject.rahu`, the **mean** node (see §3) |
 | `subject.julian_day`, `iso_formatted_utc_datetime` | Sade Sati, Dasha Clock seed | The birth instant | Same attributes |
 | `swe.calc_ut(..., FLG_SIDEREAL|FLG_SPEED)` per frame | `_sky_frames`, `_helio_frame` (`/sky-positions`, `/sky-day.json`) | Sky simulation windows (up to 800 frames) | `astro_engine.sidereal` / `heliocentric`: one vectorised call per graha per window |
-| `swe.calc_ut(SATURN)` in a scan + Newton | `_saturn_crossings` (Sade Sati, every `/generate`) | Every rasi change of Saturn over 100 years | `astro_engine.sign_changes` (vectorised scan, station rescans, cached per 50 years) |
+| `swe.calc_ut(SATURN)` in a scan + Newton | `_saturn_crossings` (Sade Sati, every `/generate`) | Every rasi change of Saturn over 100 years | `astro_engine.sign_changes` → the engine's `find_ingresses`, cached per 50 years |
 | `swe.calc_ut(SUN/MOON)` in bisections | `panchang.py` (tithi, nakshatra, yoga, karana, Moon rasi, Tamil month) | Limb start/end times | `astro_engine.lon` on cached Hermite tracks |
-| `swe.rise_trans` (default and `BIT_HINDU_RISING`) | `panchang.py` | Sunrise, sunset, moonrise, moonset | `astro_engine.next_event` (Skyfield almanac; Hindu moonrise as the ecliptic point, as Swiss Ephemeris defined it) |
+| `swe.rise_trans` (default and `BIT_HINDU_RISING`) | `panchang.py` | Sunrise, sunset, moonrise, moonset | `astro_engine.next_event` → the engine's `sun_events` / `moon_events` (Hindu moonrise as the Moon's ecliptic point) |
 | `swe.get_ayanamsa_ut` | `/sky-positions`, `panchang.py` | Lahiri ayanamsa | `astro_engine.ayanamsa` (engine's true Lahiri) |
 | A full subject per sample | `/transit-positions` timeline (366 samples) | Strength-tab transit signs | `astro_engine.signs_many` (one vectorised call) |
 | `SWE_LOCK` | 7 sites | Guarding Swiss Ephemeris' process-wide sidereal mode, which Kerykeion reset after each subject | Removed - the engine has no such state |
-| `kerykeion<5.13`, `pyswisseph` | `requirements.txt` | — | `quick-astro-engine[ephemeris] @ git+…@v1.0.0` |
+| `kerykeion<5.13`, `pyswisseph` | `requirements.txt` | — | `quick-astro-engine[ephemeris] @ git+…@<batch-api commit>` (tag `v1.1.0` once released) |
 
-Untouched: `jyotichart` (drawing), `vargas.py`, `porutham.py`, `jathagam.py`,
-`muhurtham.py`, nakshatra/dasha/combustion maths in `app.py`, every template
-and page script. Response shapes of every route are unchanged.
+Untouched: `jyotichart` (drawing), `porutham.py`, `muhurtham.py`, the
+combustion orbs, every template and page script except the dasha constants
+the results page's JS now receives from the server. Response shapes of every
+route are unchanged. (`vargas.py`, `jathagam.py` and the nakshatra/dasha
+code in `app.py` now take the engine's rules - phase 3.)
 
 ## 2. In: `astro_engine.py`
 
@@ -171,8 +173,9 @@ dates are identical for both events tested.
   (32 MB, 1849-2150) and narrow `_SKY_MIN_YEAR` / `_SKY_MAX_YEAR` to match.
 * The engine needs **Python 3.11+**. Vercel's default runtime is newer; the
   local `/opt/anaconda3` interpreter must be 3.11+ too.
-* The engine is installed from its git tag. Moving the tag changes numbers,
-  so re-run `tools/engine_parity.py` first.
+* The engine is installed from git, pinned to an exact commit (a tag once
+  `batch-api` is released). Moving the pin changes numbers, so re-run
+  `tools/engine_parity.py` first. A clean install from the pin measured 308 MB.
 
 ## 5. Risks
 
