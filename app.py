@@ -2130,8 +2130,6 @@ def build_dasha_table(subject, birth_dt):
     The engine counts from the UTC birth instant; the rows are dated in the
     birth's own clock (`birth_dt`, naive local), by the birth's UTC offset.
     """
-    from datetime import timedelta
-
     timeline = astro_engine.vimshottari(subject.moon["abs_pos"], subject.utc)
     offset = birth_dt - subject.utc.replace(tzinfo=None)
 
@@ -6879,11 +6877,11 @@ def _helio_frames(jds, sky):
 #
 # Saturn can cross the same boundary three times in a year (direct, vakri,
 # direct again), so a lookup of "the date Saturn enters X" would be wrong -
-# every crossing has to be found. astro_engine.sign_changes finds them all
-# (a vectorised scan, every station near an edge rescanned, each crossing
-# pinned to well under a minute) and keeps them, since Saturn's life does not
-# depend on the place: after the first chart, a hundred years of it is free.
-# Checked against a brute-force quarter-day scan over 1900-2100.
+# every crossing has to be found. astro_engine.sign_changes asks the engine's
+# transit search (find_ingresses: every station bracketed, every crossing to
+# 0.5 s) and keeps the answer, since Saturn's life does not depend on the
+# place: after the first chart, a hundred years of it is free. Checked against
+# a brute-force quarter-day scan over 1900-2100 (tools/engine_parity.py).
 
 SADE_SATI_YEARS = 100
 

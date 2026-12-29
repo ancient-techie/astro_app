@@ -2,12 +2,15 @@
 The app's one door to quick_astro_engine.
 
 Every planetary position, Lagna, ayanamsa, sunrise and moonrise the app
-shows comes through this module. It replaced Kerykeion (a chart builder over
-Swiss Ephemeris) and the direct `swisseph` calls in panchang.py and the sky
-pages. Nothing else in the app imports the engine, Skyfield or numpy for
-astronomy - change a convention here and every page follows.
+shows comes through this module, and so do the engine's tables and rules
+the app uses (nakshatras, vargas, Vimshottari, dignities, panchang names).
+It replaced Kerykeion (a chart builder over Swiss Ephemeris) and the direct
+`swisseph` calls in panchang.py and the sky pages. Nothing else in the app
+imports the engine or numpy for astronomy, and nothing here imports
+Skyfield - only the engine does - so change a convention here and every
+page follows.
 
-Three ways in, by how many instants a caller needs:
+The ways in, by how many instants a caller needs:
 
   build_subject(...)      one full chart: grahas, Lagna, houses. A
                           Kerykeion-shaped object (`subject.moon["abs_pos"]`,
@@ -15,17 +18,20 @@ Three ways in, by how many instants a caller needs:
                           app.py reads it exactly as it read Kerykeion's; the
                           engine's own RasiChart rides along as `.chart`.
 
-  sidereal(jds, bodies)   many instants at once, exact. One vectorised
-                          Skyfield call per body instead of one per instant -
-                          a 720-frame sky window costs what ~20 single
+  sidereal(jds, bodies)   many instants at once - the engine's batch API
+  ascendants, signs_many, (chart.batch), one vectorised call per body:
+  heliocentric            a 720-frame sky window costs what ~10 single
                           charts would.
 
   lon_speed(body, jd)     one instant, for searches that bisect (tithi ends,
-                          ingresses, Saturn's rasi changes). Read off cached
-                          cubic-Hermite tracks built with `sidereal`, so a
-                          search that asks a thousand times pays for a few
-                          dozen samples. Checked against `sidereal` to well
-                          under an arcsecond (tools/engine_parity.py).
+                          the palan's ingresses). Read off cached cubic
+                          Hermite tracks built with `sidereal`, so a search
+                          that asks a thousand times pays for a few dozen
+                          samples (tools/engine_parity.py checks them).
+
+  sign_changes, next_event  the engine's ingress search and Sun/Moon rise
+                          and set, each cached (by 50 years, by month and
+                          place), since they do not change.
 
 The conventions (all but the node matching what the app showed under
 Kerykeion 5.12):
@@ -53,22 +59,19 @@ import bisect
 import math
 import threading
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
 
 import numpy as np
-from skyfield import almanac
-from skyfield.api import wgs84
-from skyfield.framelib import ecliptic_frame
-from skyfield.nutationlib import iau2000a_radians, iau2000b_radians
 
-from quick_astro_engine.astronomy.lunar_nodes import mean_node_longitude
 from quick_astro_engine.astronomy.skyfield_backend import get_backend
+from quick_astro_engine.chart import batch as _batch
+from quick_astro_engine.chart.ayanamsa import resolve as _resolve
 from quick_astro_engine.chart.birth import BirthData
 from quick_astro_engine.chart.rasi import rasi_chart
 from quick_astro_engine.constants import Body
 from quick_astro_engine.settings import HouseSystem, NodeType, Settings
+from quick_astro_engine.sidereal.ayanamsa import Ayanamsa
 from quick_astro_engine.sidereal.nakshatra import placement
-from quick_astro_engine.sidereal.ayanamsa import MODELS, Ayanamsa
+from quick_astro_engine.transit.search import find_ingresses
 
 # Rahu/Ketu. One setting for the charts and the vectorised path alike.
 NODE = NodeType.MEAN
@@ -78,7 +81,6 @@ SETTINGS = Settings(
     node_type=NODE,
     house_system=HouseSystem.WHOLE_SIGN,
 )
-_AYANAMSA = MODELS[Ayanamsa.LAHIRI]
 
 # The three-letter sign codes app.py keys everything by (Kerykeion's).
 SIGN_ABBR = ("Ari", "Tau", "Gem", "Can", "Leo", "Vir",
@@ -262,171 +264,46 @@ VARA_NAMES = tuple(_names.VARA_NAMES)
 
 
 # ---------------------------------------------------------------------------
-# Many instants: vectorised positions
+# Many instants: the engine's batch API
 # ---------------------------------------------------------------------------
-
-class _Ephemeris:
-    """The engine's own Skyfield kernel and timescale, asked for arrays."""
-
-    def __init__(self):
-        be = get_backend()
-        self.backend = be
-        # The engine's backend keeps these on itself; read them rather than
-        # loading the kernel a second time.
-        self.ts, self.earth, self.moon = be._ts, be._earth, be._moon
-        self.sun = be._targets[Body.SUN]
-        self.targets = {name: be._targets[_BODY[name]] for name in GRAHAS if name != "Rahu"}
-
-    def times(self, jds):
-        """Skyfield Time for civil JDs: UT1 before 1972, UTC from then on,
-        the rule the engine's backend applies to a single datetime."""
-        jds = np.atleast_1d(np.asarray(jds, dtype=float))
-        tt = np.empty_like(jds)
-        pre = jds < _UTC_START_JD
-        if pre.any():
-            tt[pre] = self.ts.ut1_jd(jds[pre]).tt
-        if (~pre).any():
-            # TT = UTC + (TAI - UTC) + 32.184 s, with TAI - UTC the leap-second
-            # count in force on that date (frozen at the last one announced).
-            utc = jds[~pre]
-            i = np.searchsorted(self.ts.leap_dates, utc, side="right") - 1
-            leap = np.where(i >= 0, self.ts.leap_offsets[np.maximum(i, 0)], 10.0)
-            tt[~pre] = utc + (leap + 32.184) / 86400.0
-        t = self.ts.tt_jd(tt)
-        self._fast_nutation(t, tt)
-        return t
-
-    # IAU 2000A nutation is 1,365 periodic terms per instant - most of the
-    # cost of a long vectorised call. Its quickest term worth a tenth of an
-    # arcsecond has a 13.7-day period, so for dense arrays it is evaluated on
-    # a quarter-day grid and interpolated: the error is under 0.001", against
-    # an ephemeris good to 0.4". Skyfield reads the cached attribute for
-    # everything downstream (frame of date, ecliptic, sidereal time), and its
-    # own source names setting it as the way to skip the expense.
-    _NUTATION_GRID_DAYS = 0.25
-
-    # Arrays too sparse for a grid to pay (a Saturn scan, 16 days a sample)
-    # get IAU 2000B instead: the same series cut to its 77 largest terms,
-    # within a milliarcsecond of the full one.
-    def _fast_nutation(self, t, tt):
-        n = len(tt)
-        if n < 16:
-            return
-        lo, hi = float(tt.min()), float(tt.max())
-        grid_n = int((hi - lo) / self._NUTATION_GRID_DAYS) + 3
-        if grid_n * 4 > n:
-            t._nutation_angles_radians = iau2000b_radians(t)
-            return
-        grid = np.linspace(lo - self._NUTATION_GRID_DAYS, hi + self._NUTATION_GRID_DAYS, grid_n)
-        d_psi, d_eps = iau2000a_radians(self.ts.tt_jd(grid))
-        t._nutation_angles_radians = (np.interp(tt, grid, d_psi), np.interp(tt, grid, d_eps))
-
-    def ayanamsa(self, t):
-        d_psi = t._nutation_angles_radians[0] * _DEG
-        return _AYANAMSA.true(t.tt, d_psi)
-
-    def tropical(self, t, name):
-        """Apparent tropical longitude and its daily rate, true ecliptic of date."""
-        apparent = self.earth.at(t).observe(self.targets[name]).apparent()
-        _, lon, _, _, lon_rate, _ = apparent.frame_latlon_and_rates(ecliptic_frame)
-        return lon.degrees % 360.0, lon_rate.degrees.per_day
-
-    def node(self, t):
-        """Rahu (the ascending node, mean or true as NODE says) and its rate
-        (a central difference over +/- 1 hour), exactly as the engine's
-        backend computes it."""
-        step = 1.0 / 24.0
-        tt = t.tt
-        both = self.ts.tt_jd(np.concatenate([tt, tt - step, tt + step]))
-        if len(tt) * 3 >= 16:
-            self._fast_nutation(both, both.tt)
-        node_lon = self._true_node_lon if NODE is NodeType.TRUE else self._mean_node_lon
-        lons = node_lon(both)
-        n = len(tt)
-        lon, before, after = lons[:n], lons[n:2 * n], lons[2 * n:]
-        rate = ((after - before + 540.0) % 360.0 - 180.0) / (2 * step)
-        return lon, rate
-
-    def _mean_node_lon(self, t):
-        """Chapront's mean node, plus nutation in longitude: the true equinox
-        of date, like every other longitude here."""
-        d_psi = t._nutation_angles_radians[0] * _DEG
-        return (mean_node_longitude(t.tt) + d_psi) % 360.0
-
-    def _true_node_lon(self, t):
-        pos, vel = (self.moon - self.earth).at(t).frame_xyz_and_velocity(ecliptic_frame)
-        x, y, z = pos.au
-        vx, vy, vz = vel.au_per_d
-        hx = y * vz - z * vy
-        hy = z * vx - x * vz
-        return np.degrees(np.arctan2(hx, -hy)) % 360.0
-
-
-@lru_cache(maxsize=1)
-def _eph():
-    return _Ephemeris()
+# One vectorised call per graha for a whole array of instants
+# (quick_astro_engine.chart.batch), with the same kernel, ayanamsa and node
+# as a chart - element i equals the chart for instant i to a few
+# milliarcseconds. A 720-frame sky window costs what ~10 single charts would.
 
 
 def sidereal(jds, bodies=GRAHAS):
     """{body: (sidereal longitudes, degrees a day)} at an array of civil JDs.
     "Ketu" may be asked for: Rahu + 180 deg, at Rahu's rate."""
-    e = _eph()
-    t = e.times(jds)
-    ayan = e.ayanamsa(t)
-    out = {}
-    for name in bodies:
-        if name in ("Rahu", "Ketu"):
-            if "Rahu" not in out:
-                lon, rate = e.node(t)
-                out["Rahu"] = ((lon - ayan) % 360.0, rate)
-            if name == "Ketu":
-                lon, rate = out["Rahu"]
-                out["Ketu"] = ((lon + 180.0) % 360.0, rate)
-        else:
-            lon, rate = e.tropical(t, name)
-            out[name] = ((lon - ayan) % 360.0, rate)
-    return {name: out[name] for name in bodies}
+    jds = np.atleast_1d(np.asarray(jds, dtype=float))
+    out = _batch.sidereal_positions(jds, tuple(_BODY[n] for n in bodies), SETTINGS)
+    return {n: (out[_BODY[n]].longitude, out[_BODY[n]].speed) for n in bodies}
 
 
 def ayanamsa(jd):
     """True Lahiri ayanamsa (degrees) at a civil JD."""
-    e = _eph()
-    return float(e.ayanamsa(e.times([jd]))[0])
+    be = get_backend()
+    eo = be.earth_orientation_at(be.jd_tt_from_utc_jd([jd]), fast_nutation=False)
+    return float(np.asarray(_resolve(SETTINGS.ayanamsa, be).true(eo.jd_tt, eo.nutation_longitude))[0])
 
 
 def heliocentric(jds, bodies=("Mercury", "Venus", "Mars", "Jupiter", "Saturn")):
-    """{body: (sidereal lon, deg/day, AU from the Sun, AU/day)} seen from the
-    Sun (light-time from the Sun, no aberration), at an array of civil JDs."""
-    e = _eph()
-    t = e.times(jds)
-    ayan = e.ayanamsa(t)
-    out = {}
-    for name in bodies:
-        astrometric = e.sun.at(t).observe(e.targets[name])
-        _, lon, dist, _, lon_rate, dist_rate = astrometric.frame_latlon_and_rates(ecliptic_frame)
-        out[name] = ((lon.degrees - ayan) % 360.0, lon_rate.degrees.per_day,
-                     dist.au, dist_rate.au_per_d)
-    apparent = e.earth.at(t).observe(e.sun).apparent()
-    _, _, dist, _, _, dist_rate = apparent.frame_latlon_and_rates(ecliptic_frame)
-    sun_dist = (dist.au, dist_rate.au_per_d)
-    return out, sun_dist
+    """({body: (sidereal lon, deg/day, AU from the Sun, AU/day)}, (the Sun's
+    geocentric distance, its rate)) at an array of civil JDs - the planets
+    seen from the Sun (light-time from the Sun, no aberration)."""
+    jds = np.atleast_1d(np.asarray(jds, dtype=float))
+    helio = _batch.heliocentric_positions(jds, tuple(_BODY[n] for n in bodies), SETTINGS)
+    out = {n: (helio[_BODY[n]].longitude, helio[_BODY[n]].longitude_speed,
+               helio[_BODY[n]].distance_au, helio[_BODY[n]].distance_speed_au) for n in bodies}
+    be = get_backend()
+    sun = be.bodies_at(be.jd_tt_from_utc_jd(jds), Body.SUN)
+    return out, (sun.distance_au, sun.distance_speed_au)
 
 
 def ascendants(jds, lat, lng):
-    """Sidereal Lagna at an array of civil JDs for one place - the engine's
-    ascendant formula, fed the vectorised sidereal time and obliquity."""
-    from quick_astro_engine.astronomy import houses
-    e = _eph()
-    t = e.times(jds)
-    ayan = e.ayanamsa(t)
-    d_eps = t._nutation_angles_radians[1]
-    eps = (t._mean_obliquity_radians + d_eps) * _DEG
-    gast = t.gast
-    out = np.empty(len(t.tt))
-    for i in range(len(out)):
-        ramc = houses.ramc_degrees(float(gast[i]), lng)
-        out[i] = (houses.ascendant(ramc, float(eps[i]), lat) - float(ayan[i])) % 360.0
-    return out
+    """Sidereal Lagna at an array of civil JDs for one place."""
+    jds = np.atleast_1d(np.asarray(jds, dtype=float))
+    return _batch.ascendants(jds, float(lat), float(lng), SETTINGS)
 
 
 def signs_many(local_times, lat, lng, tz_str):
@@ -532,20 +409,11 @@ def lon(name, jd):
 # ---------------------------------------------------------------------------
 # Rasi changes (ingresses, including every vakri back-and-forth)
 # ---------------------------------------------------------------------------
-# Found in fifty-year blocks, kept for good: they do not depend on the place,
-# so after the first chart that needs a stretch of Saturn's life, every other
-# chart reads it for free. Inside a block: one vectorised scan at `step`
-# days; a step holding a station within `near` degrees of a rasi edge is
-# rescanned at six hours, because a vakri dip could cross and come back
-# between two coarse samples; then every bracket is narrowed in two
-# vectorised passes of 32 and interpolated - well under a minute.
+# The engine's transit search (find_ingresses: every station bracketed and
+# refined, every crossing to 0.5 s), asked for fifty years at a time and kept
+# for good: rasi changes do not depend on the place, so after the first chart
+# that needs a stretch of Saturn's life, every other chart reads it for free.
 
-# A step must be shorter than the graha's shortest vakri spell (so no station
-# pair hides inside one), and `near` more than it can move in one step.
-_CHANGE_SPEC = {          # (scan step in days, station-near-edge degrees)
-    "Sun": (8.0, 0.0), "Mars": (4.0, 3.5), "Mercury": (2.0, 4.5),
-    "Jupiter": (12.0, 3.5), "Venus": (4.0, 5.5), "Saturn": (16.0, 2.5), "Rahu": (2.0, 1.0),
-}
 _CHANGE_BLOCK_DAYS = 18262.5
 _CHANGE_CACHE = {}
 
@@ -555,47 +423,10 @@ def _sign_changes_block(name, k):
     hit = _CHANGE_CACHE.get(key)
     if hit is not None:
         return hit
-    step, near = _CHANGE_SPEC[name]
     a = J2000 + k * _CHANGE_BLOCK_DAYS
-    b = a + _CHANGE_BLOCK_DAYS
-    grid = np.append(np.arange(a, b, step), b)
-    lon, rate = sidereal(grid, (name,))[name]
-    if near:
-        edge = np.minimum(lon % 30.0, 30.0 - lon % 30.0)
-        station = np.sign(rate[:-1]) != np.sign(rate[1:])
-        close = np.minimum(edge[:-1], edge[1:]) < near
-        extra = [np.arange(grid[i], grid[i + 1], 0.25)[1:] for i in np.nonzero(station & close)[0]]
-        if extra:
-            fine = np.concatenate(extra)
-            flon = sidereal(fine, (name,))[name][0]
-            order = np.argsort(np.concatenate([grid, fine]))
-            grid = np.concatenate([grid, fine])[order]
-            lon = np.concatenate([lon, flon])[order]
-    sign = np.floor(lon / 30.0).astype(int) % 12
-    brackets = np.nonzero(sign[:-1] != sign[1:])[0]
-    lo, hi = grid[brackets], grid[brackets + 1]
-    entered = sign[brackets + 1]
-    for _ in range(2):
-        if not len(lo):
-            break
-        pts = lo[:, None] + (hi - lo)[:, None] * np.linspace(0.0, 1.0, 33)[None, :]
-        plon = sidereal(pts.ravel(), (name,))[name][0].reshape(pts.shape)
-        psign = np.floor(plon / 30.0).astype(int) % 12
-        j = np.argmax(psign != psign[:, :1], axis=1)
-        lo, hi = pts[np.arange(len(lo)), j - 1], pts[np.arange(len(lo)), j]
-        lo_lon = plon[np.arange(len(lo)), j - 1]
-        hi_lon = plon[np.arange(len(lo)), j]
-    out = []
-    for i in range(len(lo)):
-        # The edge crossed is the start of whichever rasi is later in the
-        # zodiac; interpolate the longitude onto it.
-        r_from = int(np.floor(lo_lon[i] / 30.0)) % 12
-        r_to = int(entered[i])
-        edge = 30.0 * (r_to if (r_to - r_from) % 12 == 1 else r_from)
-        d0 = (lo_lon[i] - edge + 180.0) % 360.0 - 180.0
-        d1 = (hi_lon[i] - edge + 180.0) % 360.0 - 180.0
-        frac = d0 / (d0 - d1) if d0 != d1 else 0.5
-        out.append((float(lo[i] + (hi[i] - lo[i]) * frac), r_to))
+    found = find_ingresses(_BODY[name], utc_from_jd(a), utc_from_jd(a + _CHANGE_BLOCK_DAYS),
+                           settings=SETTINGS)
+    out = [(float(jd_from_utc(i.moment_utc)), int(i.to_index)) for i in found]
     with _TRACK_LOCK:
         _CHANGE_CACHE[key] = out
     return out
@@ -608,7 +439,10 @@ def sign_changes(name, jd0, jd1):
     k1 = math.floor((jd1 - J2000) / _CHANGE_BLOCK_DAYS)
     out = []
     for k in range(k0, k1 + 1):
-        out.extend(c for c in _sign_changes_block(name, k) if jd0 <= c[0] <= jd1)
+        for c in _sign_changes_block(name, k):
+            # two blocks share their edge instant; keep a crossing once
+            if jd0 <= c[0] <= jd1 and not (out and abs(out[-1][0] - c[0]) < 1e-6):
+                out.append(c)
     return out
 
 
@@ -616,16 +450,14 @@ def sign_changes(name, jd0, jd1):
 # Rising and setting
 # ---------------------------------------------------------------------------
 # "drik": the upper limb on a sea-level horizon with standard refraction
-#         (Skyfield's default: the Sun's centre at -50', the Moon's from its
-#         own radius) - what almanacs print.
-# "hindu": the centre of the disc on the true horizon, no refraction.
-# Events are found a month at a time per place and kept, so the 92 days of a
-# muhurtham search cost three searches, not five hundred.
-
-# "hindu" for the Moon is the traditional rule Swiss Ephemeris also follows
-#         (BIT_HINDU_RISING): the Moon's point on the ecliptic - its latitude
-#         dropped, seen from the earth's centre - rising with no refraction.
-#         Skyfield has no such target, so _ecliptic_point_events finds it.
+#         (the Sun's centre at -50', the USNO standard; the Moon's from its
+#         own distance) - what almanacs print.
+# "hindu": the centre of the disc on the true horizon, no refraction; for
+#         the Moon, the rising of its point on the ecliptic (its latitude and
+#         parallax left out), as siddhantic reckoning has it.
+# Both from the engine (sun_events, moon_events). Events are found a month at
+# a time per place and kept, so the 92 days of a muhurtham search cost three
+# searches, not five hundred.
 
 HORIZONS = {"drik": None, "hindu": 0.0}
 _EVENT_WINDOW_DAYS = 32.0
@@ -634,70 +466,26 @@ _EVENT_ORDER = []
 _EVENT_MAX = 4000
 
 
-def _events(body, rising, lat, lng, kind, w):
-    key = (body, rising, round(lat, 6), round(lng, 6), kind, w)
+def _events(body, rising, lat, lng, w):
+    key = (body, rising, round(lat, 6), round(lng, 6), w)
     hit = _EVENT_CACHE.get(key)
     if hit is not None:
         return hit
-    jd0 = J2000 + w * _EVENT_WINDOW_DAYS
-    if body == "Moon" and rising == "hindu":
-        # One scan gives rises and sets alike; keep both.
-        both = _ecliptic_point_events(jd0, jd0 + _EVENT_WINDOW_DAYS, lat, lng)
-        with _TRACK_LOCK:
-            for k, found in both.items():
-                other = key[:4] + (k, w)
-                _EVENT_CACHE[other] = found
-                _EVENT_ORDER.append(other)
-        return both[kind]
+    be = get_backend()
+    start = utc_from_jd(J2000 + w * _EVENT_WINDOW_DAYS)
+    end = utc_from_jd(J2000 + (w + 1) * _EVENT_WINDOW_DAYS)
+    if body == "Sun":
+        found = be.sun_events(start, end, lat, lng, horizon_degrees=HORIZONS[rising])
     else:
-        e = _eph()
-        observer = e.earth + wgs84.latlon(lat, lng)
-        target = e.sun if body == "Sun" else e.moon
-        t0, t1 = e.times([jd0])[0], e.times([jd0 + _EVENT_WINDOW_DAYS])[0]
-        find = almanac.find_risings if kind == "rise" else almanac.find_settings
-        times, ok = find(observer, target, t0, t1, HORIZONS[rising])
-        jds = sorted(jd_from_utc(t.utc_datetime()) for t, good in zip(times, ok) if good)
+        found = be.moon_events(start, end, lat, lng, ecliptic_point=(rising == "hindu"))
+    by_kind = {"rise": sorted(jd_from_utc(t) for t, up in found if up),
+               "set": sorted(jd_from_utc(t) for t, up in found if not up)}
     with _TRACK_LOCK:
-        _EVENT_CACHE[key] = jds
+        _EVENT_CACHE[key] = by_kind
         _EVENT_ORDER.append(key)
         while len(_EVENT_ORDER) > _EVENT_MAX:
             _EVENT_CACHE.pop(_EVENT_ORDER.pop(0), None)
-    return jds
-
-
-def _ecliptic_point_altitude(jds, lat, lng):
-    """Geocentric altitude (degrees) of the ecliptic point at the Moon's
-    apparent longitude, no refraction."""
-    e = _eph()
-    t = e.times(jds)
-    lam = np.radians(e.tropical(t, "Moon")[0])
-    eps = t._mean_obliquity_radians + t._nutation_angles_radians[1]
-    ra = np.arctan2(np.sin(lam) * np.cos(eps), np.cos(lam))
-    dec = np.arcsin(np.sin(lam) * np.sin(eps))
-    hour_angle = np.radians(t.gast * 15.0 + lng) - ra
-    phi = math.radians(lat)
-    return np.degrees(np.arcsin(math.sin(phi) * np.sin(dec)
-                                + math.cos(phi) * np.cos(dec) * np.cos(hour_angle)))
-
-
-def _ecliptic_point_events(jd0, jd1, lat, lng):
-    """{"rise": [...], "set": [...]} of the Moon's ecliptic point in
-    [jd0, jd1): a half-hour scan, then every bracketing half hour at 30 s in
-    one vectorised call, then linear between the samples either side - a
-    second or so."""
-    grid = jd0 + np.arange(0.0, jd1 - jd0 + 1e-9, 1.0 / 48.0)
-    alt = _ecliptic_point_altitude(grid, lat, lng)
-    up = np.nonzero((alt[:-1] < 0.0) & (alt[1:] >= 0.0))[0]
-    down = np.nonzero((alt[:-1] >= 0.0) & (alt[1:] < 0.0))[0]
-    idx = np.concatenate([up, down])
-    found = []
-    if len(idx):
-        fine = grid[idx][:, None] + (grid[idx + 1] - grid[idx])[:, None] * np.linspace(0.0, 1.0, 61)[None, :]
-        a = _ecliptic_point_altitude(fine.ravel(), lat, lng).reshape(fine.shape)
-        for row, alt_row in zip(fine, a):
-            j = int(np.nonzero((alt_row[:-1] < 0.0) != (alt_row[1:] < 0.0))[0][0])
-            found.append(float(row[j] + (row[j + 1] - row[j]) * alt_row[j] / (alt_row[j] - alt_row[j + 1])))
-    return {"rise": sorted(found[:len(up)]), "set": sorted(found[len(up):])}
+    return by_kind
 
 
 def next_event(body, kind, jd, lat, lng, rising="drik", within_days=2.0):
@@ -707,7 +495,7 @@ def next_event(body, kind, jd, lat, lng, rising="drik", within_days=2.0):
     w = math.floor((jd - J2000) / _EVENT_WINDOW_DAYS)
     limit = jd + within_days
     while J2000 + w * _EVENT_WINDOW_DAYS <= limit:
-        jds = _events(body, rising, lat, lng, kind, w)
+        jds = _events(body, rising, lat, lng, w)[kind]
         i = bisect.bisect_right(jds, jd)
         if i < len(jds):
             return jds[i] if jds[i] <= limit else None
