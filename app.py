@@ -6,9 +6,11 @@ longitude, timezone) and a "Generate" button that renders South Indian
 and/or North Indian style Rashi (D1) and Navamsa (D9) natal charts, plus
 Nakshatra, Vimshottari Dasha, and "houses involved" breakdowns.
 
-Combines two free, open-source Python libraries:
-  1. Kerykeion  -> sidereal (Lahiri ayanamsa) planetary positions via the
-                   Swiss Ephemeris.
+Combines two open-source Python libraries:
+  1. quick_astro_engine -> sidereal (Lahiri ayanamsa) planetary positions,
+                   Lagna, sunrise and moonrise from NASA JPL's DE440
+                   ephemeris via Skyfield, reached only through
+                   astro_engine.py.
   2. jyotichart -> pure-Python SVG renderer for South Indian (square) and
                    North Indian (diamond) chart styles.
 
@@ -29,7 +31,7 @@ Progressive Web App:
   is entirely optional - the app works the same in a regular browser tab.
 
 Setup:
-    pip install flask kerykeion jyotichart geopy
+    pip install -r requirements.txt
 
 Run:
     python app.py
@@ -56,8 +58,9 @@ from flask import (
     jsonify, session,
 )
 
-from kerykeion import AstrologicalSubject
 import jyotichart as chart
+
+import astro_engine
 
 import db as storage
 import i18n
@@ -1079,46 +1082,19 @@ PLANETS = {
     "saturn": (chart.SATURN, "Sa"),
 }
 
-# Different Kerykeion versions have used different attribute names for the
-# lunar node - try them in order so this keeps working across versions.
-NODE_ATTR_CANDIDATES = [
-    "mean_north_lunar_node", "mean_node",
-    "true_north_lunar_node", "true_node",
-]
-
-
 def get_rahu_data(subject):
-    for attr in NODE_ATTR_CANDIDATES:
-        data = getattr(subject, attr, None)
-        if data is not None:
-            return data
-    raise AttributeError(
-        "Could not find lunar node data on this Kerykeion subject. "
-        f"Tried: {NODE_ATTR_CANDIDATES}"
-    )
-
-
-# Swiss Ephemeris keeps its sidereal mode in one process-wide setting, and
-# Kerykeion ends every subject with swe.close(), which puts that setting back
-# to its default - Fagan-Bradley, 0.88 deg away from Lahiri. Two requests on
-# two threads could interleave, and a sky window computed beside a chart came
-# back shifted by exactly that much. Everything that touches the ephemeris
-# takes this lock.
-import threading as _threading
-SWE_LOCK = _threading.Lock()
+    """Rahu's point - the TRUE node. Under Kerykeion this function asked for
+    the mean node first, but Kerykeion 5 left that None, so the true node is
+    what every chart has always shown; astro_engine keeps it."""
+    return subject.rahu
 
 
 def build_vedic_subject(name, year, month, day, hour, minute, lat, lng, tz_str, city="Unknown"):
-    """Create a sidereal (Lahiri) Kerykeion subject, fully offline (no GeoNames call)."""
-    with SWE_LOCK:
-        return AstrologicalSubject(
-            name=name,
-            year=year, month=month, day=day, hour=hour, minute=minute,
-            lat=lat, lng=lng, tz_str=tz_str, city=city,
-            online=False,
-            zodiac_type="Sidereal",
-            sidereal_mode="LAHIRI",
-        )
+    """A sidereal (Lahiri, true node) chart from quick_astro_engine, shaped the
+    way the rest of this file reads it (astro_engine.VedicSubject). Raises
+    ValueError for a clock time a DST change skipped or repeated."""
+    return astro_engine.build_subject(name, year, month, day, hour, minute,
+                                      lat, lng, tz_str, city)
 
 
 def house_from_signs(planet_sign_abbr, ascendant_sign_abbr):
@@ -1133,7 +1109,7 @@ def house_from_signs(planet_sign_abbr, ascendant_sign_abbr):
 # playground page's sign list is spelled correctly and needs the fix.
 SIGN_NAME_FULL = dict(SIGN_NAME_MAP, Sag="Sagittarius")
 
-# Kerykeion attribute name -> short planet code used on the "Play with
+# Subject attribute name -> short planet code used on the "Play with
 # Chart" playground page (chart_playground.html).
 PLAYGROUND_PLANET_CODE = {
     "sun": "Sun", "moon": "Mon", "mars": "Mar", "mercury": "Mer",
@@ -1580,9 +1556,9 @@ def build_gochar_context(form, transit_date, transit_time):
 # ---------------------------------------------------------------------------
 # Divisional (varga) charts, D1 - D60
 # ---------------------------------------------------------------------------
-# Neither Kerykeion nor jyotichart compute divisional charts - Kerykeion only
-# exposes D1 (Rashi) longitudes, and jyotichart draws whatever sign/house data
-# it is given. The division rules live in vargas.py; here each point's D1
+# jyotichart draws whatever sign/house data it is given, and these rules were
+# written here before quick_astro_engine existed (it has its own vargas
+# module; moving to it is a later step - see docs/ENGINE_MIGRATION.md). The division rules live in vargas.py; here each point's D1
 # longitude is handed over and the result drawn with the same renderer as the
 # Rashi chart. D9 is rendered with every chart; all sixteen live on the Varga
 # Chakra page, drawn by /varga one at a time as they are picked. A render is
@@ -1660,10 +1636,10 @@ def render_navamsa_chart_svg(subject, style, output_dir, navamsa_positions,
 # ---------------------------------------------------------------------------
 # Nakshatra (star) calculations
 # ---------------------------------------------------------------------------
-# Neither Kerykeion nor jyotichart compute Nakshatra/Pada, Vimshottari Dasha,
-# or combustion - Kerykeion only exposes raw sidereal longitude (abs_pos),
-# and jyotichart is purely an SVG renderer. All of this is derived here
-# directly from well-defined, deterministic formulas.
+# Nakshatra/Pada, Vimshottari Dasha and combustion are derived here from the
+# sidereal longitude (abs_pos), by well-defined, deterministic formulas.
+# quick_astro_engine computes all three too; the app keeps its own until the
+# outputs are compared side by side (docs/ENGINE_MIGRATION.md, phase 3).
 
 NAKSHATRA_SPAN = 360.0 / 27.0   # 13°20' each
 PADA_SPAN = NAKSHATRA_SPAN / 4  # 3°20' each
@@ -6715,9 +6691,9 @@ def varga():
 # The Strength tab scrubs a date across a whole dasha period, so it needs
 # transit positions far more often than /gochar can afford to give them -
 # that route renders 2 references x 2 languages x 2 charts of SVG per call.
-# This one builds the same transit subjects and returns signs only, which
-# costs well under a millisecond each, and lets one request cover an entire
-# period's timeline.
+# This one returns signs only - the scrubbed date from a full chart, the
+# timeline from one vectorised ephemeris call (_transit_positions_many) - so
+# one request covers an entire period's timeline.
 _TRANSIT_MAX_SAMPLES = 366
 
 
@@ -6731,6 +6707,25 @@ def _transit_positions_at(form, iso_date, hhmm):
         tz_str=form["tz"], city=form["city"] or "Unknown",
     )
     return build_rashi_positions(subject)
+
+
+def _transit_positions_many(form, iso_dates, hhmm):
+    """_transit_positions_at for many dates at once: the same signs, from one
+    vectorised ephemeris call instead of a full chart per date (366 charts
+    were ~5 s; this is ~0.1 s)."""
+    from datetime import datetime as _dt
+    hour, minute = (int(part) for part in hhmm.split(":"))
+    times = [_dt.strptime(iso, "%Y-%m-%d").replace(hour=hour, minute=minute) for iso in iso_dates]
+    rows = astro_engine.signs_many(times, float(form["lat"]), float(form["lng"]), form["tz"])
+    out = []
+    for row in rows:
+        positions = {"Asc": SIGN_NAME_FULL[row["Asc"]]}
+        for attr, code in PLAYGROUND_PLANET_CODE.items():
+            positions[code] = SIGN_NAME_FULL[row[attr.title()]]
+        positions["Rahu"] = SIGN_NAME_FULL[row["Rahu"]]
+        positions["Ketu"] = SIGN_NAME_FULL[SIGN_ORDER[(SIGN_ORDER.index(row["Rahu"]) + 6) % 12]]
+        out.append(positions)
+    return out
 
 
 @app.route("/transit-positions", methods=["POST"])
@@ -6773,12 +6768,10 @@ def transit_positions():
             span_days = max((end_dt - start_dt).days, 0)
             count = max(min(span_days + 1, _TRANSIT_MAX_SAMPLES), 2)
             step = span_days / (count - 1) if span_days else 0
-            samples = []
-            for i in range(count):
-                day = start_dt + timedelta(days=round(i * step))
-                iso = day.strftime("%Y-%m-%d")
-                samples.append({"date": iso,
-                                "positions": _transit_positions_at(form, iso, hhmm)})
+            isos = [(start_dt + timedelta(days=round(i * step))).strftime("%Y-%m-%d")
+                    for i in range(count)]
+            samples = [{"date": iso, "positions": positions}
+                       for iso, positions in zip(isos, _transit_positions_many(form, isos, hhmm))]
             result["timeline"] = {
                 "samples": samples,
                 "sample_days": max(round(step), 1) if span_days else 1,
@@ -6792,7 +6785,7 @@ def transit_positions():
 # Sky simulation ephemeris
 # ---------------------------------------------------------------------------
 # /sky animates the grahas continuously, which no table of per-day positions
-# can feed on its own. Kerykeion hands back both the sidereal longitude and
+# can feed on its own. The engine gives both the sidereal longitude and
 # the daily motion of each graha, so a sampled instant carries a position AND
 # a tangent - enough for the page to join two samples with a cubic and get
 # motion that is smooth, and that turns around at the true vakri station
@@ -6812,9 +6805,10 @@ _SKY_PLANET_ATTRS = {
 }
 
 
-def _sky_frame_kerykeion(when):
+def _sky_frame_reference(when):
     """The reference _sky_frames is checked against: the same nine numbers,
-    read off a full Kerykeion subject the way every other page reads them."""
+    read off a full chart (build_vedic_subject) the way every other page
+    reads them."""
     subject = build_vedic_subject(
         "Sky", when.year, when.month, when.day, when.hour, when.minute,
         0.0, 0.0, "UTC", "Greenwich",
@@ -6829,34 +6823,39 @@ def _sky_frame_kerykeion(when):
     return frame
 
 
-# A Kerykeion subject also casts houses, validates itself and fills in a
-# hundred fields this page never reads - about 1 ms a frame on a laptop and
-# fifteen on a small hosted CPU, where a 360-frame window took six seconds
-# and the wheel stopped dead waiting for it. The nine longitudes alone are a
-# few microseconds each from Swiss Ephemeris, asked exactly as Kerykeion asks
-# it: its own ephemeris files, Lahiri, the same flags, the true node.
-# _sky_frame_kerykeion is kept so the two can be compared.
-import swisseph as _swe
-from pathlib import Path as _Path
-import kerykeion as _kerykeion
+# A full chart per frame also casts the Lagna and houses - ~15 ms each, and a
+# 720-frame window would take ten seconds. astro_engine.sidereal asks the
+# ephemeris for a whole window in one vectorised call per graha instead, with
+# the same kernel, ayanamsa and true node as a chart (they agree to 0.0001";
+# _sky_frame_reference is kept so the two can be compared).
+_SKY_BODIES = ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu")
 
-_SKY_EPHE_PATH = str(_Path(_kerykeion.__file__).parent / "sweph")
-_SKY_FLAGS = _swe.FLG_SWIEPH | _swe.FLG_SPEED | _swe.FLG_SIDEREAL
-_SKY_BODIES = [
-    ("Sun", _swe.SUN), ("Moon", _swe.MOON), ("Mars", _swe.MARS),
-    ("Mercury", _swe.MERCURY), ("Jupiter", _swe.JUPITER),
-    ("Venus", _swe.VENUS), ("Saturn", _swe.SATURN), ("Rahu", _swe.TRUE_NODE),
-]
+
+def _sky_jds(start, step_minutes, count):
+    jd0 = astro_engine.julday(start.year, start.month, start.day,
+                              start.hour + start.minute / 60.0)
+    return [jd0 + i * step_minutes / 1440.0 for i in range(count)]
 
 
 def _sky_frames(start, step_minutes, count, helio=False):
     """[sidereal longitude, degrees per day] for the nine grahas, at `count`
     instants `step_minutes` apart from the UTC wall time `start`. With
-    `helio`, each frame also carries the heliocentric sky (_helio_frame)."""
-    # Both are process-wide settings that Kerykeion resets when it is done,
-    # so set them here, every time, and hold SWE_LOCK until the run is over.
-    with SWE_LOCK:
-        return _sky_frames_locked(start, step_minutes, count, helio)
+    `helio`, each frame also carries the heliocentric sky (_helio_frames)."""
+    jds = _sky_jds(start, step_minutes, count)
+    sky = astro_engine.sidereal(jds, _SKY_BODIES)
+    frames = []
+    for i in range(count):
+        frame = {label: [round(float(sky[label][0][i]), 4), round(float(sky[label][1][i]), 5)]
+                 for label in _SKY_BODIES}
+        # Ketu is Rahu's opposite point, so it shares Rahu's motion - both
+        # always vakri, which is also why neither is ever tested for asta.
+        rahu_lon, rahu_spd = sky["Rahu"][0][i], sky["Rahu"][1][i]
+        frame["Ketu"] = [round(float((rahu_lon + 180.0) % 360.0), 4), round(float(rahu_spd), 5)]
+        frames.append(frame)
+    if helio:
+        for frame, h in zip(frames, _helio_frames(jds, sky)):
+            frame["helio"] = h
+    return frames
 
 
 def _sky_ayanamsa(when):
@@ -6864,32 +6863,8 @@ def _sky_ayanamsa(when):
     itself - it changes rasi every two hours or so, far too fast to fetch - and
     needs only this to turn its tropical Lagna sidereal. It drifts about a
     minute of arc a century, so one value serves a whole window."""
-    with SWE_LOCK:
-        _swe.set_sid_mode(_swe.SIDM_LAHIRI)
-        return _swe.get_ayanamsa_ut(_swe.julday(when.year, when.month, when.day,
-                                                when.hour + when.minute / 60.0))
-
-
-def _sky_frames_locked(start, step_minutes, count, helio=False):
-    _swe.set_ephe_path(_SKY_EPHE_PATH)
-    _swe.set_sid_mode(_swe.SIDM_LAHIRI)
-    jd0 = _swe.julday(start.year, start.month, start.day,
-                      start.hour + start.minute / 60.0)
-    frames = []
-    for i in range(count):
-        jd = jd0 + i * step_minutes / 1440.0
-        frame = {}
-        for label, body in _SKY_BODIES:
-            pos = _swe.calc_ut(jd, body, _SKY_FLAGS)[0]
-            frame[label] = [round(pos[0], 4), round(pos[3], 5)]
-        # Ketu is Rahu's opposite point, so it shares Rahu's motion - both
-        # always vakri, which is also why neither is ever tested for asta.
-        rahu_lon, rahu_spd = pos[0], pos[3]
-        frame["Ketu"] = [round((rahu_lon + 180.0) % 360.0, 4), round(rahu_spd, 5)]
-        if helio:
-            frame["helio"] = _helio_frame(jd)
-        frames.append(frame)
-    return frames
+    return astro_engine.ayanamsa(astro_engine.julday(when.year, when.month, when.day,
+                                                     when.hour + when.minute / 60.0))
 
 
 # The same sky seen from Surya. Each body carries [sidereal longitude, deg/day,
@@ -6902,21 +6877,23 @@ def _sky_frames_locked(start, step_minutes, count, helio=False):
 # Chandra circles the earth and the nodes are where her orbit crosses the
 # ecliptic - so the page hangs all three on Bhumi from their geocentric
 # longitudes.
-_HELIO_FLAGS = _SKY_FLAGS | _swe.FLG_HELCTR
-_HELIO_BODIES = [
-    ("Mercury", _swe.MERCURY), ("Venus", _swe.VENUS), ("Mars", _swe.MARS),
-    ("Jupiter", _swe.JUPITER), ("Saturn", _swe.SATURN),
-]
+_HELIO_BODIES = ("Mercury", "Venus", "Mars", "Jupiter", "Saturn")
 
 
-def _helio_frame(jd):
-    out = {}
-    for label, body in _HELIO_BODIES:
-        pos = _swe.calc_ut(jd, body, _HELIO_FLAGS)[0]
-        out[label] = [round(pos[0], 4), round(pos[3], 5), round(pos[2], 6), round(pos[5], 8)]
-    sun = _swe.calc_ut(jd, _swe.SUN, _SKY_FLAGS)[0]
-    out["Earth"] = [round((sun[0] + 180.0) % 360.0, 4), round(sun[3], 5),
-                    round(sun[2], 6), round(sun[5], 8)]
+def _helio_frames(jds, sky):
+    """One heliocentric frame per instant; `sky` is the geocentric window
+    already fetched for the same instants (Bhumi is read off its Sun)."""
+    helio, (sun_dist, sun_dist_rate) = astro_engine.heliocentric(jds, _HELIO_BODIES)
+    sun_lon, sun_spd = sky["Sun"]
+    out = []
+    for i in range(len(jds)):
+        frame = {}
+        for label in _HELIO_BODIES:
+            lon, spd, dist, dist_rate = (float(a[i]) for a in helio[label])
+            frame[label] = [round(lon, 4), round(spd, 5), round(dist, 6), round(dist_rate, 8)]
+        frame["Earth"] = [round(float((sun_lon[i] + 180.0) % 360.0), 4), round(float(sun_spd[i]), 5),
+                          round(float(sun_dist[i]), 6), round(float(sun_dist_rate[i]), 8)]
+        out.append(frame)
     return out
 
 
@@ -6930,18 +6907,13 @@ def _helio_frame(jd):
 #
 # Saturn can cross the same boundary three times in a year (direct, vakri,
 # direct again), so a lookup of "the date Saturn enters X" would be wrong -
-# every crossing has to be found. It never moves faster than ~0.14 deg a day,
-# so a 30-day scan cannot step over a crossing except near a station, where a
-# vakri dip could cross and come back between two samples; any step holding a
-# station near a boundary is rescanned a day at a time. Each crossing is then
-# pinned to under a minute by Newton on the boundary, using the speed Swiss
-# Ephemeris returns with the longitude, kept inside its bracket. Checked
-# against a brute-force quarter-day scan over random hundred-year lives.
+# every crossing has to be found. astro_engine.sign_changes finds them all
+# (a vectorised scan, every station near an edge rescanned, each crossing
+# pinned to well under a minute) and keeps them, since Saturn's life does not
+# depend on the place: after the first chart, a hundred years of it is free.
+# Checked against a brute-force quarter-day scan over 1900-2100.
 
 SADE_SATI_YEARS = 100
-_SS_STEP_DAYS = 30.0
-_SS_FINE_DAYS = 1.0
-_SS_NEAR_DEG = 1.5
 
 SADE_SATI_PHASES = {12: "rising", 1: "peak", 2: "setting"}
 PANOTI_KINDS = {4: "ardhashtama", 8: "ashtama"}
@@ -6952,62 +6924,15 @@ PANOTI_KINDS = {4: "ardhashtama", 8: "ashtama"}
 _SS_JOIN_DAYS = 3 * 365.25
 
 
-def _saturn_lon_speed(jd):
-    pos = _swe.calc_ut(jd, _swe.SATURN, _SKY_FLAGS)[0]
-    return pos[0], pos[3]
-
-
 def _saturn_rasi(jd):
-    return int(_saturn_lon_speed(jd)[0] // 30) % 12
+    lon = astro_engine.sidereal([jd], ("Saturn",))["Saturn"][0][0]
+    return int(lon // 30) % 12
 
 
 def _saturn_crossings(jd0, jd1):
     """[(jd, rasi index entered)] for every rasi change of Saturn in
-    [jd0, jd1], in order. Caller holds SWE_LOCK."""
-    _swe.set_ephe_path(_SKY_EPHE_PATH)
-    _swe.set_sid_mode(_swe.SIDM_LAHIRI)
-
-    def pin(a, b, ra, ru):
-        # The boundary is the start of whichever rasi is later in the zodiac:
-        # ru's going direct, ra's going vakri.
-        edge = 30.0 * (ru if (ru - ra) % 12 == 1 else ra)
-        t = (a + b) / 2
-        while b - a > 1.0 / 1440:
-            lon, spd = _saturn_lon_speed(t)
-            if int(lon // 30) % 12 == ra:
-                a = t
-            else:
-                b = t
-            off = (lon - edge + 180.0) % 360.0 - 180.0
-            nt = t - off / spd if abs(spd) > 1e-4 else None
-            if nt is None or not (a < nt < b):
-                nt = (a + b) / 2
-            if abs(nt - t) < 1.0 / 1440 / 4:
-                return nt
-            t = nt
-        return b
-
-    def scan(a, b, step, coarse):
-        out = []
-        lon, spd = _saturn_lon_speed(a)
-        ra = int(lon // 30) % 12
-        t = a
-        while t < b:
-            u = min(t + step, b)
-            lon_u, spd_u = _saturn_lon_speed(u)
-            ru = int(lon_u // 30) % 12
-            # Across a step holding a station Saturn moves well under
-            # _SS_NEAR_DEG, so a station further than that from a boundary
-            # cannot hide a dip.
-            near = min(lon % 30, 30 - lon % 30, lon_u % 30, 30 - lon_u % 30) < _SS_NEAR_DEG
-            if coarse and (spd > 0) != (spd_u > 0) and near:
-                out.extend(scan(t, u, _SS_FINE_DAYS, False))
-            elif ru != ra:
-                out.append((pin(t, u, ra, ru), ru))
-            t, ra, lon, spd = u, ru, lon_u, spd_u
-        return out
-
-    return scan(jd0, jd1, _SS_STEP_DAYS, True)
+    [jd0, jd1], in order."""
+    return astro_engine.sign_changes("Saturn", jd0, jd1)
 
 
 def _jd_to_local(jd, tz):
@@ -7033,10 +6958,8 @@ def build_sade_sati(subject, tz_str, now=None):
     jd_end = jd_birth + SADE_SATI_YEARS * 365.25
     moon_idx = SIGN_ORDER.index(subject.moon["sign"])
 
-    with SWE_LOCK:
-        crossings = _saturn_crossings(jd_birth, jd_end)
-        _swe.set_sid_mode(_swe.SIDM_LAHIRI)
-        first_rasi = _saturn_rasi(jd_birth)
+    crossings = _saturn_crossings(jd_birth, jd_end)
+    first_rasi = _saturn_rasi(jd_birth)
 
     # Saturn's whole life as (start jd, end jd, house from Moon) stretches.
     stretches = []
@@ -7046,8 +6969,7 @@ def build_sade_sati(subject, tz_str, now=None):
         t, rasi = jd, entered
 
     now_utc = (now or _dt.now(tz)).astimezone(ZoneInfo("UTC"))
-    jd_now = _swe.julday(now_utc.year, now_utc.month, now_utc.day,
-                         now_utc.hour + now_utc.minute / 60.0)
+    jd_now = astro_engine.jd_from_utc(now_utc)
     span = jd_end - jd_birth
 
     def date_of(jd):
@@ -7253,10 +7175,8 @@ def sky_snapshot():
 # ---------------------------------------------------------------------------
 # Daily panchangam
 # ---------------------------------------------------------------------------
-# The maths is all in panchang.py; this only validates the request, holds the
-# ephemeris lock (panchang.compute sets the sidereal mode and path itself,
-# which Kerykeion would otherwise reset under it) and names the nakshatras
-# from this file's own table.
+# The maths is all in panchang.py; this only validates the request and names
+# the nakshatras from this file's own table.
 
 # Same hues the sky page draws the grahas in, for the horai.
 _PANCHANG_GRAHA_COLOURS = {
@@ -7287,15 +7207,14 @@ def panchang_data():
         return jsonify({"error": "pan.err_request"}), 400
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return jsonify({"error": "pan.err_request"}), 400
-    rising = payload.get("rising") if payload.get("rising") in panchang.RISING_FLAGS else panchang.DEFAULT_RISING
+    rising = payload.get("rising") if payload.get("rising") in panchang.RISINGS else panchang.DEFAULT_RISING
     if day is not None and not (_SKY_MIN_YEAR <= day.year <= _SKY_MAX_YEAR):
         return jsonify({"error": "pan.err_range"}), 400
 
     try:
-        with SWE_LOCK:
-            if day is None:
-                day = panchang.vedic_today(lat, lng, tz, rising)
-            result = panchang.compute(day, lat, lng, tz, rising)
+        if day is None:
+            day = panchang.vedic_today(lat, lng, tz, rising)
+        result = panchang.compute(day, lat, lng, tz, rising)
     except panchang.PanchangError as e:
         return jsonify({"error": str(e)}), 422
     except Exception as e:
@@ -7313,8 +7232,9 @@ def panchang_data():
 # ---------------------------------------------------------------------------
 # The rules are all in muhurtham.py and the days all come from
 # panchang.compute; this reads the request, walks the range one day at a
-# time and hands the days over. The lock is taken per day, not for the
-# whole range, so a three-month search (~0.6 s) never holds up a chart.
+# time and hands the days over. A three-month search is ~0.5 s: the days
+# share astro_engine's cached Sun and Moon tracks and a month's rises and
+# sets at a time.
 
 _MUHURTHAM_MAX_DAYS = 92
 
@@ -7609,8 +7529,7 @@ def muhurtham_data():
     try:
         while d <= end:
             try:
-                with SWE_LOCK:
-                    days.append(panchang.compute(d, lat, lng, tz))
+                days.append(panchang.compute(d, lat, lng, tz))
             except panchang.PanchangError:
                 pass  # a polar day has no sunrise to hang a muhurtham on
             d += _td(days=1)

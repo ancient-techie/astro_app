@@ -25,39 +25,30 @@ Sunrise is the one place a convention has to be chosen, and printed
 calendars disagree:
 
     "drik"   the upper limb of the Sun touching the horizon, with refraction
-             - what almanac and newspaper tables give, and Drik-style
-             panchangams. The default.
-    "hindu"  the centre of the disc on the true horizon, no refraction -
-             Swiss Ephemeris' BIT_HINDU_RISING, the traditional siddhantic
-             rule. About two to three minutes later than "drik" in the
+             (the USNO standard: the centre 50' below the horizon) - what
+             almanac and newspaper tables give, and Drik-style panchangams.
+             The default.
+    "hindu"  the centre of the disc on the true horizon, no refraction - the
+             traditional siddhantic rule (for the Moon, its point on the
+             ecliptic). About two to three minutes later than "drik" in the
              tropics; more at higher latitudes.
 
 The Rahu kalam, yamagandam, kuligai and horai all hang off sunrise and
 sunset, so they shift with the choice too.
 
-Concurrency: Swiss Ephemeris keeps its ephemeris path and sidereal mode as
-process-wide state, and Kerykeion resets the latter when it finishes a
-subject. compute() sets both itself, so the caller must hold app.SWE_LOCK
-for the whole call - nothing in this module takes it, to keep it free of
-any import from app.py.
+Positions, rises and sets all come from astro_engine (quick_astro_engine,
+JPL DE440): the limb searches bisect on its cached Sun and Moon tracks, so
+a day costs a few milliseconds once the tracks around it exist. There is no
+process-wide ephemeris state, so nothing here needs a lock.
 """
 
 from datetime import date as _date, datetime, timedelta, timezone
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import swisseph as swe
-import kerykeion
+import astro_engine as eph
 
-# Kerykeion's own ephemeris files, so a panchangam and a chart built on the
-# same instant read the same Moon.
-EPHE_PATH = str(Path(kerykeion.__file__).parent / "sweph")
-FLAGS = swe.FLG_SWIEPH | swe.FLG_SIDEREAL
-
-RISING_FLAGS = {
-    "drik": 0,
-    "hindu": swe.BIT_HINDU_RISING,
-}
+# The two sunrise conventions above, by the names the page sends.
+RISINGS = tuple(eph.HORIZONS)
 DEFAULT_RISING = "drik"
 
 TITHI_SPAN = 12.0
@@ -154,9 +145,7 @@ def _local_midnight_jd(day, zone):
 # ---------------------------------------------------------------------------
 
 def _sun_moon(jd):
-    sun = swe.calc_ut(jd, swe.SUN, FLAGS)[0][0]
-    moon = swe.calc_ut(jd, swe.MOON, FLAGS)[0][0]
-    return sun, moon
+    return eph.lon("Sun", jd), eph.lon("Moon", jd)
 
 
 def _elongation(jd):
@@ -165,11 +154,11 @@ def _elongation(jd):
 
 
 def _moon(jd):
-    return swe.calc_ut(jd, swe.MOON, FLAGS)[0][0]
+    return eph.lon("Moon", jd)
 
 
 def _sun(jd):
-    return swe.calc_ut(jd, swe.SUN, FLAGS)[0][0]
+    return eph.lon("Sun", jd)
 
 
 def _yoga_angle(jd):
@@ -258,23 +247,20 @@ def karana_name(index):
 # Sunrise, sunset and the day's frame
 # ---------------------------------------------------------------------------
 
-def _event(jd, body, rsmi, lng, lat, rising):
-    """The next rise or set of `body` after `jd`, or None if it does not
-    happen (a circumpolar Sun or Moon)."""
-    res, tret = swe.rise_trans(jd, body, rsmi | RISING_FLAGS[rising], (lng, lat, 0.0))
-    if res != 0:
-        return None
-    return tret[0]
+def _event(jd, body, kind, lng, lat, rising):
+    """The next rise (kind "rise") or set of "Sun" or "Moon" after `jd`, or
+    None if it does not happen (a circumpolar Sun or Moon)."""
+    return eph.next_event(body, kind, jd, lat, lng, rising)
 
 
 def _sun_frame(day, lat, lng, zone, rising):
     """Sunrise and sunset on the local date `day`, and the sunrise after."""
     midnight = _local_midnight_jd(day, zone)
-    rise = _event(midnight, swe.SUN, swe.CALC_RISE, lng, lat, rising)
+    rise = _event(midnight, "Sun", "rise", lng, lat, rising)
     if rise is None or _dt(rise, zone).date() != day:
         raise PanchangError("pan.err_polar")
-    sset = _event(rise, swe.SUN, swe.CALC_SET, lng, lat, rising)
-    nxt = _event(sset, swe.SUN, swe.CALC_RISE, lng, lat, rising) if sset else None
+    sset = _event(rise, "Sun", "set", lng, lat, rising)
+    nxt = _event(sset, "Sun", "rise", lng, lat, rising) if sset else None
     if sset is None or nxt is None:
         raise PanchangError("pan.err_polar")
     return rise, sset, nxt
@@ -291,7 +277,7 @@ def _tamil_date(day, sunset, lat, lng, zone, rising):
     sign = int(_sun(sunset) // RASI_SPAN)
     sankranti = _crossing(_sun, sign * RASI_SPAN, sunset, 1.0, forward=False)
     k_day = _dt(sankranti, zone).date()
-    k_sunset = _event(_local_midnight_jd(k_day, zone), swe.SUN, swe.CALC_SET, lng, lat, rising)
+    k_sunset = _event(_local_midnight_jd(k_day, zone), "Sun", "set", lng, lat, rising)
     first = k_day if (k_sunset is not None and sankranti < k_sunset) else k_day + timedelta(days=1)
     return {"month": TAMIL_MONTHS[sign], "day": (day - first).days + 1,
             "sankranti": _iso(sankranti, zone)}
@@ -299,12 +285,11 @@ def _tamil_date(day, sunset, lat, lng, zone, rising):
 
 def vedic_today(lat, lng, tz, rising=DEFAULT_RISING, now=None):
     """The date whose Hindu day contains `now`: yesterday, until today's
-    sunrise. Caller holds the ephemeris lock."""
+    sunrise."""
     zone = ZoneInfo(tz)
     now = now or datetime.now(timezone.utc)
     local = now.astimezone(zone)
-    swe.set_ephe_path(EPHE_PATH)
-    rise = _event(_local_midnight_jd(local.date(), zone), swe.SUN, swe.CALC_RISE, lng, lat, rising)
+    rise = _event(_local_midnight_jd(local.date(), zone), "Sun", "rise", lng, lat, rising)
     if rise is not None and _jd(now.astimezone(timezone.utc)) < rise:
         return local.date() - timedelta(days=1)
     return local.date()
@@ -317,12 +302,10 @@ def vedic_today(lat, lng, tz, rising=DEFAULT_RISING, now=None):
 def compute(day, lat, lng, tz, rising=DEFAULT_RISING):
     """The panchangam for the Hindu day that begins at sunrise on `day`
     (a datetime.date) at the given place. Times are local ISO strings with
-    their UTC offset. Caller must hold the ephemeris lock."""
-    if rising not in RISING_FLAGS:
+    their UTC offset."""
+    if rising not in RISINGS:
         rising = DEFAULT_RISING
     zone = ZoneInfo(tz)
-    swe.set_ephe_path(EPHE_PATH)
-    swe.set_sid_mode(swe.SIDM_LAHIRI)
 
     rise, sset, next_rise = _sun_frame(day, lat, lng, zone, rising)
     iso = lambda jd: _iso(jd, zone)
@@ -363,8 +346,8 @@ def compute(day, lat, lng, tz, rising=DEFAULT_RISING):
                       "night": i >= 12})
 
     midnight = _local_midnight_jd(day, zone)
-    moonrise = _within_day(_event(midnight, swe.MOON, swe.CALC_RISE, lng, lat, rising), day, zone)
-    moonset = _within_day(_event(midnight, swe.MOON, swe.CALC_SET, lng, lat, rising), day, zone)
+    moonrise = _within_day(_event(midnight, "Moon", "rise", lng, lat, rising), day, zone)
+    moonset = _within_day(_event(midnight, "Moon", "set", lng, lat, rising), day, zone)
 
     return {
         "date": day.isoformat(),
@@ -384,5 +367,5 @@ def compute(day, lat, lng, tz, rising=DEFAULT_RISING):
         "yamagandam": kalam(YAMAGANDAM_PART),
         "kuligai": kalam(KULIGAI_PART),
         "horai": horai,
-        "ayanamsa": round(swe.get_ayanamsa_ut(rise), 6),
+        "ayanamsa": round(eph.ayanamsa(rise), 6),
     }

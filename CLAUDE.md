@@ -9,10 +9,15 @@ import: `chart_playground.html`, `strength_panel.html`, and the three shell
 parts `ui_theme.html`, `ui_shell.html`, `ui_icons.html`.
 Every user-facing string is bilingual (English / Tamil).
 
-Two libraries do the heavy lifting: **Kerykeion** (planetary positions via Swiss
-Ephemeris) and **jyotichart** (pure-Python SVG chart renderer). Neither computes
-Nakshatra, Vimshottari Dasha, Navamsa, or any divisional chart — all of that is
-written by hand in `app.py`.
+Two libraries do the heavy lifting: **quick_astro_engine** (our own engine:
+planetary positions, Lagna, ayanamsa, sunrise and moonrise from NASA JPL's
+DE440 via Skyfield) and **jyotichart** (pure-Python SVG chart renderer).
+**`astro_engine.py` is the only module that touches the engine** - nothing
+else imports it, Skyfield or numpy for astronomy. Nakshatra, Vimshottari
+Dasha, Navamsa and the vargas are still written by hand in `app.py` /
+`vargas.py`; the engine computes them too, and moving to its versions is
+phase 3 of `docs/ENGINE_MIGRATION.md`. Kerykeion and `swisseph` are gone
+(December 2026) - that document records what changed and by how much.
 
 ---
 
@@ -28,6 +33,10 @@ written by hand in `app.py`.
 
 `playwright` is installed in that same interpreter, with Chromium already
 downloaded — it is the only way to exercise the page's JavaScript.
+
+The engine needs **Python 3.11+** and installs from its git tag
+(`pip install -r requirements.txt`); the `[ephemeris]` extra brings JPL DE440
+(~115 MB, 1550-2650). Nothing is downloaded at run time.
 
 `ADMIN_PASSWORD` and `SECRET_KEY` are read from the environment; unset means an
 insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
@@ -66,6 +75,9 @@ insecure default plus a startup warning (harmless in dev). `DATABASE_URL`
 | `rasi_palan.py` | ~260 | Daily rasi palan: `facts(day)` (the gochar from all twelve rasis, chandrashtamam windows, peyarchis; live from the ephemeris), `check()` (the gate a written day must pass), `feed()`; CLI `facts` / `check` |
 | `rasi_palan.html` | ~330 | The Rasi Palan page (`/rasi-palan`, feed at `/rasi-palan.json`): day arrows, your-rasi pin, a card per rasi |
 | `palan/YYYY-MM-DD.json` | — | One day's written palan, en + ta, committed each morning by a scheduled task; how to write one is in `PALAN.md` |
+| `astro_engine.py` | ~610 | The one door to quick_astro_engine: `build_subject` (a full chart, read like the old Kerykeion subject: `subject.moon["abs_pos"]`, `subject.first_house["sign"]`, `subject.rahu`; the engine's `RasiChart` as `.chart`), `sidereal` / `ascendants` / `signs_many` / `heliocentric` (many instants in one vectorised call), `lon_speed` (cached Hermite tracks for searches), `sign_changes` (every rasi change, cached), `next_event` (sunrise, moonrise ...). Conventions at the top |
+| `tools/engine_parity.py` | ~190 | Checks `astro_engine.py` against the engine itself and that every ephemeris route answers; run it after touching either |
+| `docs/ENGINE_MIGRATION.md` | — | The Kerykeion → quick_astro_engine migration: what went in and out, measured differences, the phases still to do |
 | `life_report.py` | ~250 | The results page's Life tab: `facts(form)` (the chart as the app computes it), `check()` (the gate a report must pass), `find()` / `seed()`; CLI `facts` / `check` |
 | `life_reports/*.json` | — | Git-ignored: a report is a reading of a real person's birth, so it reaches the database through the `LIFE_REPORT_IMPORT` setting, never the repo. A local file still seeds a local database. How to write one: `LIFE_REPORT.md` |
 
@@ -166,9 +178,11 @@ closed `<details class="advanced">`. `/geocode` still exists and now returns
 both need — start there for any change to what the page displays.
 
 `/transit-positions` is the Strength tab's data source: same birth payload as
-`/gochar`, but signs only, no SVGs. `build_vedic_subject` costs ~0.7 ms, so one
-request returns the exact scrubbed date **and** up to 366 sampled dates across a
-period (`_TRANSIT_MAX_SAMPLES`, ~5464). Read its `transit_time` from its own
+`/gochar`, but signs only, no SVGs. The scrubbed date is a full chart
+(`build_vedic_subject`, ~15 ms); the timeline is one vectorised call
+(`_transit_positions_many` → `astro_engine.signs_many`, ~0.1 s for 366 dates),
+so one request returns the exact scrubbed date **and** up to 366 sampled dates
+across a period (`_TRANSIT_MAX_SAMPLES`). Read its `transit_time` from its own
 field, never the payload's `time` — that one is the *birth* time.
 
 ---
@@ -206,8 +220,9 @@ janma: {nakshatra 0..26, rasi 0..11}}` - at most 92 days. The star is
 optional; without it tara bala and chandrashtamam are skipped and the page
 says so.
 
-The days come from `panchang.compute` (~6 ms each, `SWE_LOCK` taken per day
-so a long search never holds up a chart); **all the judgement is in
+The days come from `panchang.compute` (a few ms each once the Sun and Moon
+tracks and the month's rises and sets around them are cached; a 92-day search
+is ~0.5 s); **all the judgement is in
 `muhurtham.py`**, as tables at its top (`EVENTS`, `REJECT_TITHIS`,
 `REJECT_YOGAS`, `HARSH_YOGAS`, tara and chandra sets, `SCORE`). Change a
 tradition there, not in the logic. The unit is a **window**: daylight cut at
@@ -296,12 +311,12 @@ vakri loops, asta and Chandra's paksha visible as they happen.
 
 **The server is the only ephemeris.** `POST /sky-positions` (`app.py`, grep
 `# Sky simulation ephemeris`) returns evenly spaced frames of
-`{graha: [longitude, degrees-a-day]}`, read straight from Swiss Ephemeris
-(`_sky_frames`) with exactly Kerykeion's settings - its `sweph` files, Lahiri,
-`FLG_SWIEPH|FLG_SPEED|FLG_SIDEREAL`, the true node. A full Kerykeion subject
-per frame made a window take ~6 s on Render and froze the wheel;
-`_sky_frame_kerykeion` is kept as the reference to compare against (they agree
-to 0.00004°). Kerykeion gives both the position **and** the speed, which is the
+`{graha: [longitude, degrees-a-day]}` from `astro_engine.sidereal` - one
+vectorised call per graha for the whole window (`_sky_frames`), with the same
+kernel, Lahiri and true node as a chart. A full chart per frame would take
+seconds a window and freeze the wheel (it did, under Kerykeion, on Render);
+`_sky_frame_reference` is kept as the reference to compare against
+(`tools/engine_parity.py` does). The engine gives both the position **and** the speed, which is the
 whole trick: a position and a tangent at each sample let the page join two
 samples with a cubic Hermite, so motion is smooth between frames and a vakri
 station lands where it belongs instead of being rounded to the nearest sample.
@@ -364,12 +379,11 @@ read a running sky. The place adds the Lagna spoke and bhava numbers
 (`drawLagna`). Place lookup is `/geocode` (lat/lng only - there is no
 coordinates-to-timezone lookup, so the zone is picked by hand).
 
-**`SWE_LOCK` (app.py) guards every Swiss Ephemeris call.** Kerykeion ends each
-subject with `swe.close()`, which resets the process-wide sidereal mode to
-Fagan-Bradley - 0.88 deg off Lahiri. Without the lock, a chart built on one
-thread while `_sky_frames` ran on another shifted every graha in that window by
-exactly that much (5 of 6 snapshots, before the fix). Anything new that calls
-`swisseph` directly must take it.
+**There is no ephemeris lock any more.** Swiss Ephemeris kept its sidereal
+mode in one process-wide setting that Kerykeion reset after every subject, so
+`SWE_LOCK` serialised every call; the engine and Skyfield hold no such state.
+`astro_engine.py`'s caches only ever grow, under their own lock. Do not add a
+direct `swisseph` (or Skyfield) call anywhere else - add it to `astro_engine.py`.
 
 ### Graha bala
 
@@ -388,8 +402,9 @@ true elongation.
 a snapshot uses the server's; the simulation works one out live in the page
 (`lagnaAt` - sidereal time and the ecliptic at the place's latitude, less the
 Lahiri `ayanamsa` that `/sky-positions` now returns), because a Lagna changes
-rasi every couple of hours - far too fast to fetch. It agrees with Kerykeion's
-first house to 0.011 deg over 1850-2350 and latitudes to 60 deg. The place is
+rasi every couple of hours - far too fast to fetch. It agreed with the chart's
+Lagna (then Kerykeion's) to 0.011 deg over 1850-2350 and latitudes to 60 deg;
+the engine's Lagna is within 10" of that one up to 2040. The place is
 the snapshot's (Chennai until changed). Rahu and Ketu have no dig bala - the
 playground gives them none - though they still hold their lord's sthana bala.
 
@@ -400,8 +415,8 @@ The controls and toggles sit in `.sky-dock`, sticky at the top.
 `#helioSection`, below the wheel, toggled by `tgHelio`; the JS is the block
 under `── the heliocentric panel`. It has **no clock or fetch of its own**: the
 page asks `/sky-positions` with `helio: true`, each frame then carries
-`helio: {Mercury..Saturn, Earth: [lon, deg/day, AU, AU/day]}` (`_helio_frame`,
-sidereal, `FLG_HELCTR`), and `buildWindow` keeps it as `buf.helio` /
+`helio: {Mercury..Saturn, Earth: [lon, deg/day, AU, AU/day]}` (`_helio_frames`,
+sidereal, from `astro_engine.heliocentric`), and `buildWindow` keeps it as `buf.helio` /
 `hist.helio`, so both drawings always show one instant. Bhumi is the
 geocentric Sun + 180 deg, never a second call, so the two cannot disagree.
 Chandra, Rahu and Ketu ride on Bhumi at their geocentric longitudes.
@@ -590,6 +605,14 @@ else in `SHELL_URLS`.
 ## Verifying a change
 
 There is no test suite. These are the checks worth running.
+
+**The ephemeris still agrees with itself.** After any change to
+`astro_engine.py`, to a route that reads positions, or to the engine's version
+pin in `requirements.txt`:
+
+```bash
+/opt/anaconda3/bin/python3 tools/engine_parity.py      # ~1 min, exits 1 on failure
+```
 
 **Routes still answer** — the fastest broad smoke test:
 

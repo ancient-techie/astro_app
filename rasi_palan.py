@@ -57,7 +57,7 @@ GOOD_HOUSES = {
 # page already uses, so the two pages name a phase the same way.
 SANI_PHASE = {12: "rising", 1: "peak", 2: "setting", 4: "ardhashtama", 8: "ashtama"}
 
-_KERYKEION_ATTR = {"Sun": "sun", "Mars": "mars", "Mercury": "mercury",
+_SUBJECT_ATTR = {"Sun": "sun", "Mars": "mars", "Mercury": "mercury",
                    "Jupiter": "jupiter", "Venus": "venus", "Saturn": "saturn"}
 
 
@@ -76,7 +76,7 @@ def _signs_at(when):
     import app  # late: app imports this module
     s = app.build_vedic_subject("Gochar", when.year, when.month, when.day, when.hour,
                                 when.minute, PLACE["lat"], PLACE["lng"], TZ, PLACE["city"])
-    out = {g: app.SIGN_NAME_FULL[getattr(s, a)["sign"]] for g, a in _KERYKEION_ATTR.items()}
+    out = {g: app.SIGN_NAME_FULL[getattr(s, a)["sign"]] for g, a in _SUBJECT_ATTR.items()}
     rahu = app.SIGN_NAME_FULL[app.get_rahu_data(s)["sign"]]
     out["Rahu"] = rahu
     out["Ketu"] = SIGNS[(SIGNS.index(rahu) + 6) % 12]
@@ -103,8 +103,7 @@ def facts(day):
     import app
     import panchang
     zone = ZoneInfo(TZ)
-    with app.SWE_LOCK:
-        p = panchang.compute(day, PLACE["lat"], PLACE["lng"], TZ)
+    p = panchang.compute(day, PLACE["lat"], PLACE["lng"], TZ)
     rise = _dt.datetime.fromisoformat(p["sunrise"])
     next_rise = _dt.datetime.fromisoformat(p["next_sunrise"])
 
