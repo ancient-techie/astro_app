@@ -57,40 +57,29 @@ NAKSHATRA_SPAN = 360.0 / 27.0
 YOGA_SPAN = 360.0 / 27.0
 RASI_SPAN = 30.0
 
+# The names are the engine's (astro_engine), in the spellings that are also
+# the app's i18n keys.
+#
 # The fourteen tithis each paksha shares; the fifteenth is Purnima in the
 # bright half and Amavasya in the dark one.
-TITHI_NAMES = [
-    "Pratipada", "Dvitiya", "Tritiya", "Chaturthi", "Panchami", "Shashthi",
-    "Saptami", "Ashtami", "Navami", "Dashami", "Ekadashi", "Dvadashi",
-    "Trayodashi", "Chaturdashi",
-]
+TITHI_NAMES = list(eph.TITHI_NAMES)
 
-YOGA_NAMES = [
-    "Vishkambha", "Priti", "Ayushman", "Saubhagya", "Shobhana", "Atiganda",
-    "Sukarma", "Dhriti", "Shula", "Ganda", "Vriddhi", "Dhruva", "Vyaghata",
-    "Harshana", "Vajra", "Siddhi", "Vyatipata", "Variyan", "Parigha", "Shiva",
-    "Siddha", "Sadhya", "Shubha", "Shukla", "Brahma", "Indra", "Vaidhriti",
-]
+YOGA_NAMES = list(eph.YOGA_NAMES)
 
 # Seven movable karanas cycle eight times through half-tithis 2..57; the
 # first half of Shukla Pratipada and the last three halves of the month are
 # the four fixed ones.
-MOVABLE_KARANAS = ["Bava", "Balava", "Kaulava", "Taitila", "Gara", "Vanija", "Vishti"]
+MOVABLE_KARANAS = list(eph.MOVABLE_KARANAS)
+FIXED_KARANAS = dict(eph.FIXED_KARANAS)
 
-SIGNS = [
-    "Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
-    "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces",
-]
+SIGNS = list(eph.SIGN_NAMES)
 
 # The Tamil solar month is named by the rasi the Sun is in.
-TAMIL_MONTHS = [
-    "Chithirai", "Vaikasi", "Aani", "Aadi", "Aavani", "Purattasi",
-    "Aippasi", "Karthigai", "Margazhi", "Thai", "Maasi", "Panguni",
-]
+TAMIL_MONTHS = list(eph.TAMIL_MONTHS)
 
 # Python's weekday() is Monday = 0; the vara list and the tables below are
 # Sunday = 0, as the panchangam counts.
-VARAS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+VARAS = list(eph.VARA_NAMES)
 VARA_LORDS = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn"]
 
 # Which eighth of the daytime (1-based, sunrise to sunset) each period holds,
@@ -232,14 +221,8 @@ def tithi_info(index):
 
 def karana_name(index):
     """0..59, counted in half-tithis from the new Moon."""
-    if index == 0:
-        return "Kimstughna"
-    if index == 57:
-        return "Shakuni"
-    if index == 58:
-        return "Chatushpada"
-    if index == 59:
-        return "Naga"
+    if index in FIXED_KARANAS:
+        return FIXED_KARANAS[index]
     return MOVABLE_KARANAS[(index - 1) % 7]
 
 

@@ -16,7 +16,9 @@ What it checks, and why each matters:
   5. /sky-positions  vs _sky_frame_reference, and the nakshatra it implies vs
                      the star table (the check CLAUDE.md asks for).
   6. Sunrise/sunset  vs the engine's own panchangam for the same convention.
-  7. Route smoke     every ephemeris route answers 200.
+  7. JS tables       the dignity tables and Dasha Clock constants that the
+                     pages keep as JavaScript, vs the engine's.
+  8. Route smoke     every ephemeris route answers 200.
 
 The comparison against Kerykeion/Swiss Ephemeris that justified the
 migration is in docs/ENGINE_MIGRATION.md; it needs the old stack installed,
@@ -158,6 +160,55 @@ except ImportError as e:  # an engine without the panchang module
     check("sunrise/sunset vs engine panchangam", False, f"cannot import: {e}")
 
 # 7 -------------------------------------------------------------------------
+# The JS copies the pages keep: dignity tables (playground, strength panel,
+# sky page) and the Dasha Clock's Vimshottari constants. Python reads the
+# engine directly; these files are served verbatim, so they are checked.
+import re  # noqa: E402
+
+from quick_astro_engine.chart.dignity_tables import NODE_EXALTATION_SIGN, NodeDignity  # noqa: E402
+
+JS_CODE = {"Sun": "Sun", "Moon": "Mon", "Mars": "Mar", "Mercury": "Mer", "Jupiter": "Jup",
+           "Venus": "Ven", "Saturn": "Sat"}
+own, exalt, debil = E.dignity_tables()
+full = dict(zip(E.SIGN_ABBR, E.SIGN_NAMES))
+nodes = NODE_EXALTATION_SIGN[NodeDignity.GEMINI_SAGITTARIUS]
+want_exalt = {JS_CODE[g]: full[s] for g, s in exalt.items()}
+want_exalt.update(Rahu=E.SIGN_NAMES[nodes[E._BODY["Rahu"]]], Ketu=E.SIGN_NAMES[nodes[E._BODY["Ketu"]]])
+want_debil = {JS_CODE[g]: full[s] for g, s in debil.items()}
+want_debil.update(Rahu=want_exalt["Ketu"], Ketu=want_exalt["Rahu"])
+want_own = {JS_CODE[g]: [full[s] for s in v] for g, v in own.items()}
+root = os.path.dirname(HERE)
+
+
+def js_table(text, name):
+    m = re.search(name + r"\s*=\s*(\{[^;]*\})", text)
+    body = m.group(1).replace("'", '"')
+    return json.loads(re.sub(r"([{,])\s*([A-Za-z]+)\s*:", r'\1"\2":', body))
+
+
+import json  # noqa: E402
+
+bad = []
+for page in ("chart_playground.html", "strength_panel.html", "sky_simulation.html"):
+    text = open(os.path.join(root, page), encoding="utf-8").read()
+    if js_table(text, "EXALTATION") != want_exalt:
+        bad.append(f"{page} EXALTATION")
+    if js_table(text, "DEBILITATION") != want_debil:
+        bad.append(f"{page} DEBILITATION")
+    got_own = js_table(text, "OWN_SIGN")
+    if {k: v for k, v in got_own.items() if k in want_own} != want_own:
+        bad.append(f"{page} OWN_SIGN")
+clock = open(os.path.join(root, "dasha_clock.html"), encoding="utf-8").read()
+order = json.loads(re.search(r"var ORDER = (\[[^\]]*\])", clock).group(1))
+years = js_table(clock, "var YEARS")
+year_ms = float(re.search(r"var YEAR_MS = ([0-9.]+) \* 86400000", clock).group(1))
+if order != list(E.DASHA_ORDER) or years != E.DASHA_YEARS or year_ms != E.DAYS_PER_YEAR:
+    bad.append("dasha_clock.html constants")
+check("JS tables agree with the engine", not bad,
+      "dignity (7 grahas + nodes as Gemini/Sagittarius) in 3 pages, Dasha Clock constants"
+      + (f"; differ: {bad}" if bad else ""))
+
+# 8 -------------------------------------------------------------------------
 form = {"name": "T", "city": "Mumbai", "date": "1990-05-12", "time": "10:30",
         "lat": "19.0760", "lng": "72.8777", "tz": "Asia/Kolkata", "style": "both"}
 routes = [

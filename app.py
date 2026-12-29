@@ -200,6 +200,10 @@ app.jinja_env.globals["saved_people"] = saved_people
 # label and a month name in a language other than the page's.
 app.jinja_env.globals["term_text"] = lambda kind, key, lang: i18n.term(kind, key, lang)
 app.jinja_env.globals["t_text"] = lambda key, lang: i18n.t(key, lang)
+# The Vimshottari constants the results page's JavaScript works with.
+app.jinja_env.globals["dasha_order_js"] = json.dumps(list(astro_engine.DASHA_ORDER))
+app.jinja_env.globals["dasha_years_js"] = json.dumps(dict(astro_engine.DASHA_YEARS))
+app.jinja_env.globals["days_per_year_js"] = json.dumps(astro_engine.DAYS_PER_YEAR)
 _MONTHS = {
     "en": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     "ta": ["ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை", "ஆகஸ்ட்",
@@ -1644,23 +1648,14 @@ def render_navamsa_chart_svg(subject, style, output_dir, navamsa_positions,
 NAKSHATRA_SPAN = 360.0 / 27.0   # 13°20' each
 PADA_SPAN = NAKSHATRA_SPAN / 4  # 3°20' each
 
-NAKSHATRA_NAMES = [
-    "Ashwini", "Bharani", "Krittika", "Rohini", "Mrigashira", "Ardra",
-    "Punarvasu", "Pushya", "Ashlesha", "Magha", "Purva Phalguni", "Uttara Phalguni",
-    "Hasta", "Chitra", "Swati", "Vishakha", "Anuradha", "Jyeshtha",
-    "Mula", "Purva Ashadha", "Uttara Ashadha", "Shravana", "Dhanishta", "Shatabhisha",
-    "Purva Bhadrapada", "Uttara Bhadrapada", "Revati",
-]
-
-# The 9 Vimshottari lords, repeated 3x across the 27 nakshatras
-DASHA_ORDER = ["Ketu", "Venus", "Sun", "Moon", "Mars", "Rahu", "Jupiter", "Saturn", "Mercury"]
-DASHA_YEARS = {
-    "Ketu": 7, "Venus": 20, "Sun": 6, "Moon": 10, "Mars": 7,
-    "Rahu": 18, "Jupiter": 16, "Saturn": 19, "Mercury": 17,
-}
-NAKSHATRA_LORDS = (DASHA_ORDER * 3)  # 27 entries, aligned to NAKSHATRA_NAMES
-
-DAYS_PER_YEAR = 365.2425  # average Gregorian year, standard approximation used for Dasha math
+# The engine's tables (astro_engine): the 27 nakshatras (also the i18n keys),
+# the Vimshottari lords and years, each nakshatra's lord, and the dasha year
+# - 365.2425 days, the average Gregorian year, which the app has always used.
+NAKSHATRA_NAMES = list(astro_engine.NAKSHATRA_NAMES)
+DASHA_ORDER = list(astro_engine.DASHA_ORDER)
+DASHA_YEARS = dict(astro_engine.DASHA_YEARS)
+NAKSHATRA_LORDS = list(astro_engine.NAKSHATRA_LORDS)
+DAYS_PER_YEAR = astro_engine.DAYS_PER_YEAR
 
 # Classical "Asta" (combustion) orbs: how close (in degrees) a planet needs
 # to be to the Sun to be considered combust. Mercury and Venus have tighter
@@ -1700,16 +1695,15 @@ def deg_to_dms(deg):
 
 
 def nakshatra_details(abs_pos):
-    """Given a sidereal absolute longitude (0-360), return nakshatra name, pada, and lord."""
+    """Given a sidereal absolute longitude (0-360), return nakshatra name, pada,
+    and lord - the engine's placement, so an exact boundary falls the right way."""
     abs_pos = abs_pos % 360.0
-    idx = int(abs_pos // NAKSHATRA_SPAN)
-    deg_in_nakshatra = abs_pos % NAKSHATRA_SPAN
-    pada = int(deg_in_nakshatra // PADA_SPAN) + 1
+    nak = astro_engine.nakshatra(abs_pos)
     return {
-        "name": NAKSHATRA_NAMES[idx],
-        "pada": pada,
-        "lord": NAKSHATRA_LORDS[idx],
-        "degree_in_nakshatra": deg_to_dms(deg_in_nakshatra),
+        "name": nak["name"],
+        "pada": nak["pada"],
+        "lord": nak["lord"],
+        "degree_in_nakshatra": deg_to_dms(abs_pos - nak["index"] * NAKSHATRA_SPAN),
     }
 
 
@@ -2127,51 +2121,34 @@ def build_sign_conjunctions(subject):
 
 def build_dasha_table(subject, birth_dt):
     """
-    Standard Vimshottari Mahadasha sequence: the Moon's nakshatra at birth
-    determines both the starting lord and how much of that lord's period is
-    already 'used up' (based on degrees already traversed through the
-    nakshatra). Returns the current lord's balance period plus the next 8
-    full periods (one complete cycle through all 9 lords from birth).
+    Standard Vimshottari Mahadasha sequence, from the engine
+    (astro_engine.vimshottari): the Moon's nakshatra at birth gives the
+    starting lord and how much of its period is already used up. Returns the
+    current lord's balance period plus the next 8 full periods (one complete
+    cycle through all 9 lords from birth).
+
+    The engine counts from the UTC birth instant; the rows are dated in the
+    birth's own clock (`birth_dt`, naive local), by the birth's UTC offset.
     """
     from datetime import timedelta
 
-    moon = subject.moon
-    abs_pos = moon["abs_pos"] % 360.0
-    idx = int(abs_pos // NAKSHATRA_SPAN)
-    fraction_elapsed = (abs_pos % NAKSHATRA_SPAN) / NAKSHATRA_SPAN
+    timeline = astro_engine.vimshottari(subject.moon["abs_pos"], subject.utc)
+    offset = birth_dt - subject.utc.replace(tzinfo=None)
 
-    start_lord_idx = DASHA_ORDER.index(NAKSHATRA_LORDS[idx])
-    balance_years = DASHA_YEARS[DASHA_ORDER[start_lord_idx]] * (1 - fraction_elapsed)
+    def local(moment):
+        return (moment.replace(tzinfo=None) + offset)
 
     rows = []
-    cursor = birth_dt
-
-    # First entry: balance of the lord active at birth
-    lord = DASHA_ORDER[start_lord_idx]
-    end = cursor + timedelta(days=balance_years * DAYS_PER_YEAR)
-    rows.append({
-        "lord": lord,
-        "start": cursor.strftime("%Y-%m-%d"),
-        "end": end.strftime("%Y-%m-%d"),
-        "years": f"{balance_years:.2f}",
-        "years_exact": balance_years,
-    })
-    cursor = end
-
-    # Remaining 8 lords at full duration, completing one cycle from birth
-    for step in range(1, 9):
-        lord = DASHA_ORDER[(start_lord_idx + step) % 9]
-        full_years = DASHA_YEARS[lord]
-        end = cursor + timedelta(days=full_years * DAYS_PER_YEAR)
+    for i, period in enumerate(timeline.mahadashas[:9]):
+        years = float(timeline.balance_years if i == 0 else period.length_years)
         rows.append({
-            "lord": lord,
-            "start": cursor.strftime("%Y-%m-%d"),
-            "end": end.strftime("%Y-%m-%d"),
-            "years": f"{full_years:.2f}",
-            "years_exact": float(full_years),
+            "lord": period.lord.value,
+            # The first row starts at birth, not at the period's own start.
+            "start": (birth_dt if i == 0 else local(period.start)).strftime("%Y-%m-%d"),
+            "end": local(period.end).strftime("%Y-%m-%d"),
+            "years": f"{years:.2f}",
+            "years_exact": years,
         })
-        cursor = end
-
     return rows
 
 
@@ -2181,18 +2158,15 @@ def dasha_clock_seed(subject):
     The rows above are truncated to whole days ("%Y-%m-%d"), which is useless
     below the fourth level, so the clock re-derives the whole ladder in
     milliseconds in the browser. All it needs is the exact birth instant plus
-    the same nakshatra balance build_dasha_table starts from.
+    the same balance build_dasha_table starts from.
     """
-    abs_pos = subject.moon["abs_pos"] % 360.0
-    idx = int(abs_pos // NAKSHATRA_SPAN)
-    fraction_elapsed = (abs_pos % NAKSHATRA_SPAN) / NAKSHATRA_SPAN
-    lord = NAKSHATRA_LORDS[idx]
+    timeline = astro_engine.vimshottari(subject.moon["abs_pos"], subject.utc)
     return {
         # True UTC, so elapsed time is measured from the birth instant itself
         # and no timezone enters the arithmetic.
         "birth_utc": subject.iso_formatted_utc_datetime,
-        "lord0": lord,
-        "balance_years": DASHA_YEARS[lord] * (1 - fraction_elapsed),
+        "lord0": timeline.birth_lord.value,
+        "balance_years": float(timeline.balance_years),
     }
 
 
@@ -2203,16 +2177,15 @@ def build_sub_periods(lord, start_dt, years):
     Same math the results page runs client-side (see computeSubPeriods in
     PAGE_TEMPLATE): the sequence starts with the parent period's own lord and
     walks DASHA_ORDER, each sub-lord taking the share of the parent that
-    matches its own share of the 120-year cycle.
+    matches its own share of the 120-year cycle - the engine's sequence and
+    shares (astro_engine.sub_lords), from whatever start the caller has.
     """
     from datetime import timedelta
 
-    start_idx = DASHA_ORDER.index(lord)
     cursor = start_dt
     periods = []
-    for step in range(9):
-        sub_lord = DASHA_ORDER[(start_idx + step) % 9]
-        sub_years = years * DASHA_YEARS[sub_lord] / 120.0
+    for sub_lord, share in astro_engine.sub_lords(lord):
+        sub_years = years * share
         end = cursor + timedelta(days=sub_years * DAYS_PER_YEAR)
         periods.append({"lord": sub_lord, "start": cursor, "end": end, "years": sub_years})
         cursor = end
@@ -3947,12 +3920,11 @@ PAGE_TEMPLATE = """
 
       <script>
         (function () {
-          const DASHA_ORDER = ["Ketu", "Venus", "Sun", "Moon", "Mars", "Rahu", "Jupiter", "Saturn", "Mercury"];
-          const DASHA_YEARS = {
-            Ketu: 7, Venus: 20, Sun: 6, Moon: 10, Mars: 7,
-            Rahu: 18, Jupiter: 16, Saturn: 19, Mercury: 17
-          };
-          const DAYS_PER_YEAR = 365.2425;
+          // From the server (astro_engine), so the page and the tables it
+          // re-derives can never use different lords, years or year lengths.
+          const DASHA_ORDER = {{ dasha_order_js | safe }};
+          const DASHA_YEARS = {{ dasha_years_js | safe }};
+          const DAYS_PER_YEAR = {{ days_per_year_js | safe }};
           const LEVEL_ROLES = ["Mahadasha", "Antardasha", "Pratyantardasha", "Sookshma Dasha"];
           const MAX_LEVEL = LEVEL_ROLES.length - 1;
           const HOUSES_BOX_MAX_LEVEL = 2; // box reacts to Mahadasha, Antardasha and Pratyantardasha clicks

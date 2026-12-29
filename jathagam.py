@@ -14,7 +14,8 @@ the full jathagam before saying anything final:
   Sukran / Guru  - Venus and Jupiter, the two karakas for married life
 
 Like porutham.py this module is pure: it takes plain sign names and gives
-back plain dicts, with no Flask, no Kerykeion and no ephemeris of its own.
+back plain dicts, with no Flask and no ephemeris of its own. Its dignity
+tables are the engine's (astro_engine.dignity_tables), read once at import.
 app.py reads the sidereal positions off the chart it has already built and
 hands them over. That keeps every rule below testable on its own and legible
 next to the source it came from.
@@ -33,6 +34,7 @@ Two choices worth stating up front, because they change results:
     either is flagged rather than asserted.
 """
 
+import astro_engine
 import porutham
 
 # ---------------------------------------------------------------------------
@@ -46,19 +48,10 @@ GRAHAS = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu"
 CLASSICAL = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn"]
 
 # Signs each graha rules, exalts in, and falls in.
-OWN_SIGNS = {
-    "Sun": ["Leo"], "Moon": ["Can"], "Mars": ["Ari", "Sco"],
-    "Mercury": ["Gem", "Vir"], "Jupiter": ["Sag", "Pis"],
-    "Venus": ["Tau", "Lib"], "Saturn": ["Cap", "Aqu"],
-}
-EXALTATION = {
-    "Sun": "Ari", "Moon": "Tau", "Mars": "Cap", "Mercury": "Vir",
-    "Jupiter": "Can", "Venus": "Pis", "Saturn": "Lib",
-}
-DEBILITATION = {
-    "Sun": "Lib", "Moon": "Sco", "Mars": "Can", "Mercury": "Pis",
-    "Jupiter": "Cap", "Venus": "Vir", "Saturn": "Ari",
-}
+# (The same three tables, as JS, are in chart_playground.html,
+# strength_panel.html and sky_simulation.html; tools/engine_parity.py checks
+# that all of them still agree with the engine.)
+OWN_SIGNS, EXALTATION, DEBILITATION = astro_engine.dignity_tables()
 
 # Whole-sign drishti, as house offsets counted forward from the graha's own
 # house (0 would be its own house and is left out). Every graha has the 7th;

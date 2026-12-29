@@ -172,6 +172,96 @@ def build_subject(name, year, month, day, hour, minute, lat, lng, tz_str, city="
 
 
 # ---------------------------------------------------------------------------
+# The engine's tables and rules (phase 3 of docs/ENGINE_MIGRATION.md)
+# ---------------------------------------------------------------------------
+# The app used to keep its own copies of all of these. Each was compared with
+# the engine before the switch and agreed everywhere (nakshatra and pada on
+# 200,000 longitudes, all sixteen vargas on 48,000, every mahadasha row and
+# 324,000 sub-periods to the second, the dignity table cell for cell); the
+# copies are gone, and these hand the engine's own answers over in the shapes
+# the app's code already reads. Porutham was compared too and is NOT here:
+# the engine follows different rules (docs/ENGINE_MIGRATION.md, phase 3).
+
+from quick_astro_engine.chart import dignity_tables as _dignity
+from quick_astro_engine.constants import NAKSHATRAS, SIGNS, VIMSHOTTARI_ORDER
+from quick_astro_engine.dasha.base import DashaSettings, YearLength
+from quick_astro_engine.dasha.parameters import VIMSHOTTARI_PARAMETERS
+from quick_astro_engine.dasha.vimshottari import VIMSHOTTARI, vimshottari_from_moon
+from quick_astro_engine.panchang import names as _names
+from quick_astro_engine.vargas.rules import varga_sign as _varga_sign
+
+#: The twelve rasis' English names, Aries first.
+SIGN_NAMES = tuple(SIGNS)
+#: The 27 nakshatras, Ashwini first - also the app's i18n keys.
+NAKSHATRA_NAMES = tuple(NAKSHATRAS)
+#: Vimshottari lords in order, and their years.
+DASHA_ORDER = tuple(b.value for b in VIMSHOTTARI_ORDER)
+DASHA_YEARS = {b.value: int(VIMSHOTTARI_PARAMETERS.years[b]) for b in VIMSHOTTARI_ORDER}
+#: Each nakshatra's lord.
+NAKSHATRA_LORDS = tuple(DASHA_ORDER[i % 9] for i in range(27))
+
+#: (T) The app's dasha year: 365.2425 days (the engine's default is 365.25).
+DASHA_SETTINGS = DashaSettings(year_length=YearLength.GREGORIAN_365_2425)
+DAYS_PER_YEAR = float(DASHA_SETTINGS.year_days)
+
+
+def nakshatra(lon):
+    """{index, name, pada, lord, degree} of a sidereal longitude. Exact
+    boundaries fall the way the engine counts them (multiply before divide),
+    which the app's old floor(lon / span) got wrong at 0, 13 deg 20' ..."""
+    p = placement(float(lon) % 360.0)
+    return {"index": int(p.nakshatra_index), "name": p.nakshatra, "pada": int(p.pada),
+            "lord": p.nakshatra_lord.value,
+            "degree": float(p.fraction_traversed) * 360.0 / 27.0}
+
+
+def varga_sign_index(lon, n):
+    """Sign index (0 = Mesha) of a sidereal longitude in the Dn chart, by the
+    engine's default (BPHS) rule for that varga."""
+    lon = float(lon) % 360.0
+    sign = min(int(lon * 12.0 / 360.0), 11)
+    return int(_varga_sign(sign, lon - sign * 30.0, n)[0])
+
+
+def vimshottari(moon_lon, birth_utc):
+    """The engine's Vimshottari timeline (DASHA_SETTINGS) for a sidereal Moon
+    and the UTC birth instant."""
+    return vimshottari_from_moon(float(moon_lon), birth_utc, DASHA_SETTINGS)
+
+
+def sub_lords(lord):
+    """[(sub-lord, its share of the parent)] for the nine sub-periods of a
+    period ruled by `lord`, in order - the engine's sequence and proportions."""
+    parent = _BODY[lord]
+    return [(b.value, float(VIMSHOTTARI.sub_fraction(parent, b)))
+            for b in VIMSHOTTARI.sub_sequence(parent)]
+
+
+def dignity_tables():
+    """(own, exaltation, debilitation) in the app's sign codes:
+    {graha: [codes]}, {graha: code}, {graha: code}, for the seven grahas."""
+    own, exalt, debil = {}, {}, {}
+    for name in ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn"):
+        b = _BODY[name]
+        own[name] = [SIGN_ABBR[i] for i in _dignity.OWN_SIGNS[b]]
+        exalt[name] = SIGN_ABBR[_dignity.EXALTATION[b].sign]
+        debil[name] = SIGN_ABBR[_dignity.DEBILITATION[b].sign]
+    return own, exalt, debil
+
+
+# The app's tithi names are its i18n keys; the engine spells two of them
+# "Dwitiya" and "Dwadashi". Everything else is the engine's list as it is.
+_TITHI_KEYS = {"Dwitiya": "Dvitiya", "Dwadashi": "Dvadashi"}
+TITHI_NAMES = tuple(_TITHI_KEYS.get(n, n) for n in _names.TITHI_NAMES[:14])
+YOGA_NAMES = tuple(_names.YOGA_NAMES)
+MOVABLE_KARANAS = tuple(_names.MOVABLE_KARANAS)
+FIXED_KARANAS = {0: _names.KIMSTUGHNA[0], 57: _names.SHAKUNI[0],
+                 58: _names.CHATUSHPADA[0], 59: _names.NAGA[0]}
+TAMIL_MONTHS = tuple(_names.TAMIL_MONTHS)
+VARA_NAMES = tuple(_names.VARA_NAMES)
+
+
+# ---------------------------------------------------------------------------
 # Many instants: vectorised positions
 # ---------------------------------------------------------------------------
 
