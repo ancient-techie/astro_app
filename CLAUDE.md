@@ -41,9 +41,11 @@ migration silently showed the true node, so they read about 1° differently.
 `playwright` is installed in that same interpreter, with Chromium already
 downloaded — it is the only way to exercise the page's JavaScript.
 
-The engine needs **Python 3.11+** and installs from git
-(`pip install -r requirements.txt`), pinned to an exact commit of its
-`batch-api` branch until that is tagged `v1.1.0`; the `[ephemeris]` extra
+The engine needs **Python 3.11+** (`.python-version` pins 3.12 for Vercel)
+and installs from GitHub's archive of an exact commit of its `batch-api`
+branch until that is tagged `v1.1.0` (`pip install -r requirements.txt`).
+Never `git+`: the engine's repository uses SHA-256 object IDs, which the
+git fetch in Vercel's installer cannot read; the `[ephemeris]` extra
 brings JPL DE440 (~115 MB, 1550-2650). Nothing is downloaded at run time.
 
 `ADMIN_PASSWORD` and `SECRET_KEY` are read from the environment; unset means an

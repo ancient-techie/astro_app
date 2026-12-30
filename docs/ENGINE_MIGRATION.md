@@ -51,7 +51,7 @@ charts one instant at a time in its loops. `astro_engine.py` does that
 | `swe.get_ayanamsa_ut` | `/sky-positions`, `panchang.py` | Lahiri ayanamsa | `astro_engine.ayanamsa` (engine's true Lahiri) |
 | A full subject per sample | `/transit-positions` timeline (366 samples) | Strength-tab transit signs | `astro_engine.signs_many` (one vectorised call) |
 | `SWE_LOCK` | 7 sites | Guarding Swiss Ephemeris' process-wide sidereal mode, which Kerykeion reset after each subject | Removed - the engine has no such state |
-| `kerykeion<5.13`, `pyswisseph` | `requirements.txt` | — | `quick-astro-engine[ephemeris] @ git+…@<batch-api commit>` (tag `v1.1.0` once released) |
+| `kerykeion<5.13`, `pyswisseph` | `requirements.txt` | — | `quick-astro-engine[ephemeris] @ https://github.com/…/archive/<batch-api commit>.tar.gz` (the tag's archive once `v1.1.0` is released) |
 
 Untouched: `jyotichart` (drawing), `porutham.py`, `muhurtham.py`, the
 combustion orbs, every template and page script except the dasha constants
@@ -173,8 +173,11 @@ dates are identical for both events tested.
   (32 MB, 1849-2150) and narrow `_SKY_MIN_YEAR` / `_SKY_MAX_YEAR` to match.
 * The engine needs **Python 3.11+**. Vercel's default runtime is newer; the
   local `/opt/anaconda3` interpreter must be 3.11+ too.
-* The engine is installed from git, pinned to an exact commit (a tag once
-  `batch-api` is released). Moving the pin changes numbers, so re-run
+* The engine is installed from GitHub's archive of an exact commit (a tag's
+  archive once `batch-api` is released), **not** with `git+`: its repository
+  uses SHA-256 object IDs and the git fetch run by Vercel's installer (uv)
+  speaks only SHA-1, so every `git+` build failed with "mismatched
+  algorithms". Python is pinned to 3.12 in `.python-version`. Moving the pin changes numbers, so re-run
   `tools/engine_parity.py` first. A clean install from the pin measured 308 MB.
 
 ## 5. Risks

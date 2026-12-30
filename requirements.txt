@@ -5,9 +5,12 @@ gunicorn
 # moving the pin means re-running tools/engine_parity.py first. This one is
 # the engine's batch-api branch (batch positions, moonrise, faster search
 # and panchangam), which the app needs; once it is merged and tagged
-# (v1.1.0), pin the tag instead. The [ephemeris] extra installs JPL DE440
-# (1550-2650, ~115 MB) from PyPI; nothing is downloaded at run time.
-quick-astro-engine[ephemeris] @ git+https://github.com/ancient-techie/quick_astro_engine@17764f6e4d33e1e4233445c56d85accf29e63680c39136053e17d1713bb043ae
+# (v1.1.0), pin the tag's archive instead. The [ephemeris] extra installs
+# JPL DE440 (1550-2650, ~115 MB) from PyPI; nothing is downloaded at run time.
+# An archive URL, not git+: the engine's repository uses SHA-256 object IDs,
+# and the git fetch Vercel's installer (uv) runs speaks only SHA-1
+# ("mismatched algorithms: client sha1; server sha256"), so every build failed.
+quick-astro-engine[ephemeris] @ https://github.com/ancient-techie/quick_astro_engine/archive/17764f6e4d33e1e4233445c56d85accf29e63680c39136053e17d1713bb043ae.tar.gz
 # Same guard on the chart renderer: a new major would land unreviewed.
 jyotichart<7
 geopy
