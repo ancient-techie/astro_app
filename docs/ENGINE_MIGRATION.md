@@ -16,7 +16,7 @@ is tagged.
 | Phase | Status |
 |---|---|
 | 1. Swap the ephemeris | Done (app branch `quick-astro-engine-migration`) |
-| 2. Prove it in production | Preview built and verified (30 Dec 2026, below); **merge to `main` to do** |
+| 2. Prove it in production | Done: merged to `main` and live (30 Dec 2026); previous `main` kept as `backup/main-before-engine-migration-2026-12-30` |
 | 3. Engine tables and rules replace the app's copies | Done, except porutham (rules differ; owner decision, §6) |
 | 4. Speed-ups moved into the engine | Done (engine branch `batch-api`, 1,389 tests); needs merge + tag `v1.1.0`, then repin |
 
@@ -198,7 +198,7 @@ dates are identical for both events tested.
 `app.py`, `panchang.py`, `rasi_palan.py` moved over; Kerykeion and
 pyswisseph removed; `tools/engine_parity.py`; CLAUDE.md updated.
 
-**Phase 2 - prove it in production (preview verified; merge to do).**
+**Phase 2 - prove it in production (done).**
 
 Every preview built from this branch failed until the engine was installed
 from GitHub's archive instead of `git+` (§4, Deployment). The preview of
@@ -224,7 +224,14 @@ has none; the palan page shows a tithi end one minute before the home card
 (one truncates, the other rounds). Preview deployments share production's
 database (`ASTRO_*` settings target both).
 
-Left: merge to `main`, then repeat the route check on production.
+Merged to `main` on 30 Dec 2026 (merge `6742dc8`); the `main` before it is
+kept as the branch `backup/main-before-engine-migration-2026-12-30`
+(`8e71b63`), and its Vercel deployment stays available for an instant
+rollback. On the live site the same 38 requests gave 34 answers
+byte-identical to a local run; the other four were the two PDFs (they
+embed their creation time) and the two database status routes. The
+results page, Strength tab and sky page were driven again there with no
+errors, and Vercel reported no runtime errors.
 
 **Phase 3 - the engine's tables and rules replace the app's copies (done).**
 Each was compared exhaustively first, switched only where the engine gave
