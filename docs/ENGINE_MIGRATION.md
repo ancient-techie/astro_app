@@ -16,7 +16,7 @@ is tagged.
 | Phase | Status |
 |---|---|
 | 1. Swap the ephemeris | Done (app branch `quick-astro-engine-migration`) |
-| 2. Prove it in production | **To do**: Vercel preview, browser checks, merge |
+| 2. Prove it in production | Preview built and verified (30 Dec 2026, below); **merge to `main` to do** |
 | 3. Engine tables and rules replace the app's copies | Done, except porutham (rules differ; owner decision, §6) |
 | 4. Speed-ups moved into the engine | Done (engine branch `batch-api`, 1,389 tests); needs merge + tag `v1.1.0`, then repin |
 
@@ -198,13 +198,33 @@ dates are identical for both events tested.
 `app.py`, `panchang.py`, `rasi_palan.py` moved over; Kerykeion and
 pyswisseph removed; `tools/engine_parity.py`; CLAUDE.md updated.
 
-**Phase 2 - prove it in production.**
-1. Deploy the branch to a Vercel preview. Check the bundle size, cold-start
-   time and `/sky` playback on a phone.
-2. Drive the pages with Playwright as CLAUDE.md describes (no JS changed, but
-   the Strength tab, Dasha Clock and sky wheel consume these numbers).
-3. Run `rasi_palan.py check` for the next scheduled palan.
-4. Merge to `main`.
+**Phase 2 - prove it in production (preview verified; merge to do).**
+
+Every preview built from this branch failed until the engine was installed
+from GitHub's archive instead of `git+` (§4, Deployment). The preview of
+commit `1430562` then built on Python 3.12 at 281.6 MB (Vercel "optimizes"
+bundles above its standard size; it ran without error). Checked there:
+
+| Check | Result |
+|---|---|
+| 38 requests over every route (3 charts incl. a 2031 London one, PDF, gochar, D9/D60, Varga Chakra, transit timeline, two sky windows, snapshot, two panchang days, two muhurtham searches, porutham full and quick, dasha seed, sky day, palan feed) | All 200. Every engine answer **byte-identical** to the same request run locally in a fresh Python 3.12 install of the pinned requirements |
+| Home page | Identical apart from Vercel's own preview feedback script |
+| Results page, all seven tabs, English and Tamil, at 369 px | No JS errors, no raw i18n keys, nothing scrolls sideways; charts draw |
+| Strength tab | Dasha-row tap narrows the slider to the period; the breadcrumb walks dasa > bhukti > antara |
+| Dasha Clock | Ticks, scrubs, scope list in Tamil |
+| `/sky` | All nine grahas move and stop on pause; Sun, Chandra, Sevvai have no vakri path and Rahu/Ketu no margi one; toggles, jumps, reverse, Tamil, 369 px |
+| Muhurtham, Varga Chakra, Porutham (full), Panchangam, Rasi Palan, Glossary, Playground | Work; no errors |
+| Runtime logs | No errors or warnings; app import ~10 s on a cold instance, as on production |
+
+Found on the preview **and the same on production (`main`)**, so not from
+this migration: `/generate` takes ~5 s and the database routes 2-4 s (the
+shared Postgres); the Tamil PDF prints in English on Vercel because
+`chart_pdf.TAMIL_FONT_CANDIDATES` lists only system font paths and Vercel
+has none; the palan page shows a tithi end one minute before the home card
+(one truncates, the other rounds). Preview deployments share production's
+database (`ASTRO_*` settings target both).
+
+Left: merge to `main`, then repeat the route check on production.
 
 **Phase 3 - the engine's tables and rules replace the app's copies (done).**
 Each was compared exhaustively first, switched only where the engine gave
